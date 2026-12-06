@@ -6,14 +6,14 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 12875
+chars: 14097
 sections:
 - id: administration
   title: Administration
-  chars: 6255
+  chars: 6370
 - id: access-control
   title: Access Control
-  chars: 816
+  chars: 1792
 - id: policy-violation
   title: Policy Violation
   chars: 1249
@@ -22,7 +22,7 @@ sections:
   chars: 497
 - id: suspicious
   title: Suspicious
-  chars: 454
+  chars: 585
 - id: investigation
   title: Investigation
   chars: 79
@@ -32,8 +32,8 @@ sections:
 ---
 # Event catalogue — what each activity is called
 
-Generated from Netzilo Server's activity table on 2026-11-15 by
-`scripts/gen-event-codes.py`. 172 activities.
+Generated from Netzilo Server's activity table on 2026-12-06 by
+`scripts/gen-event-codes.py`. 176 activities.
 
 Every event the API returns carries all three columns: `activity` (the display
 name), `activity_code` (the stable identifier) and `activity_category`. **Say the
@@ -162,7 +162,7 @@ rows written before they were retired still show their name.
 | User invited | `user.invite` |
 | User joined | `user.join` |
 | Peer added | `user.peer.add` |
-| Peer deleted | `user.peer.delete` |
+| Peer deleted | `user.peer.delete` (also a device freeing itself (`netzilo logout`/`deregister`, Log out, uninstall): initiator is the device's user) |
 | User logged in peer | `user.peer.login` |
 | User role updated | `user.role.update` |
 | User unblocked | `user.unblock` |
@@ -176,10 +176,14 @@ rows written before they were retired still show their name.
 | MCP server connected | `mcp.connected` |
 | MCP server disconnected | `mcp.disconnected` |
 | MCP server needs a new sign-in | `mcp.reauth_required` |
-| Peer access blocked | `peer.access.blocked` |
-| Peer access granted | `peer.access.granted` |
-| Target access granted | `peer.access.target` |
+| Peer access blocked | `peer.access.blocked` (older clients; current clients report a failed posture check in `policy.evaluation` `not_applied[]`) |
+| Peer access granted | `peer.access.granted` (older clients; current clients report `policy.evaluation` and `peer.tunnel.*` instead) |
+| Target access granted | `peer.access.target` (host access; from current clients one row per merged access flow (id `flow-<n>`, 30-second windows; `30` §1)) |
 | Target access blocked | `peer.access.target.blocked` |
+| Peer disconnected | `peer.tunnel.disconnected` (a tunnel that was up ended (access events v2): `reason`, `duration_s`) |
+| Peer access granted | `peer.tunnel.established` (a tunnel to another peer came up (access events v2): `remote_peer`, `connection`, candidates, `setup_ms`) |
+| Peer access failed | `peer.tunnel.failed` (attempts to another peer failed (access events v2): `reason` `ice_failed`, `timeout`, `peer_offline`, `signal_unavailable`) |
+| Policies evaluated | `policy.evaluation` (a peer's policy evaluation whose outcome changed (access events v2): `applied[]`, `not_applied[]` with the failing posture check; `30-activity-reports-and-integrations.md` §1) |
 | Application access allowed | `published_app.access_allowed` |
 | Application access denied: not admitted | `published_app.access_not_admitted` |
 | Session recorded | `session.recorded` |
@@ -229,7 +233,7 @@ and `peer` = the browser as signed in (*Chrome 130 on macOS 15.1*); say *on <url
 | Say this | Code |
 |---|---|
 | Prompt injection blocked | `browser.data.prompt.injection.blocked` |
-| User failed login | `user.failedlogin` (meta `error_type` = `expired`, `revoked`, `over_used` or `key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`; `13-log-interpretation.md` §4.8) |
+| User failed login | `user.failedlogin` (meta `error_type` = `expired`, `revoked`, `over_used` or `key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`; `13-log-interpretation.md` §4.8. `expired_token`: an expired personal access token, with `token_name`, `expires_at` and `request`, at most once a minute per token) |
 | Code injection detected | `workspace.injection.detected` |
 | Self-defense activated | `workspace.selfdefense.activated` |
 

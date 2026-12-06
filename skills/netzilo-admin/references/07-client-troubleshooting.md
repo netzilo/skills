@@ -6,17 +6,17 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 32534
+chars: 34688
 sections:
 - id: '1'
   title: CLI cannot talk to the daemon
   chars: 1085
 - id: '2'
   title: Not logged in / cannot log in
-  chars: 4644
+  chars: 5723
 - id: '3'
   title: Connected to management but peers unreachable
-  chars: 2778
+  chars: 2949
 - id: '4'
   title: Relays / signal / management connectivity
   chars: 1544
@@ -28,19 +28,19 @@ sections:
   chars: 2976
 - id: '7'
   title: Routes and exit nodes
-  chars: 1463
+  chars: 1505
 - id: '8'
   title: SSH
   chars: 556
 - id: '9'
   title: TLS inspection / AI security side effects
-  chars: 4392
+  chars: 4461
 - id: '10'
   title: Upgrade / install problems
-  chars: 1543
+  chars: 2149
 - id: '11'
   title: Verbose diagnostics
-  chars: 1177
+  chars: 1246
 - id: '12'
   title: What to report
   chars: 604
@@ -59,8 +59,8 @@ sections:
 > `diag.logs` / `diag.grep`, DNS → `diag.dns`, reachability → `diag.probe`, routes →
 > `diag.routes` / `diag.route_match`, `netzilo refresh` → `mod.refresh`,
 > `netzilo debug log level` → `mod.loglevel`, `netzilo debug bundle` → `diag.bundle`,
-> `netzilo down` → `mod.disconnect` (logs the device out; proposed for approval on someone
-> else's device). **`netzilo up` has no device-tool equivalent**: once a device is down or
+> `netzilo down` → `mod.disconnect` (signs the person out; the device stays registered;
+> proposed for approval on someone else's device). **`netzilo up` has no device-tool equivalent**: once a device is down or
 > signed out it answers no tools, and someone at the device must bring it back. Procedure,
 > consent rule and limits: `references/36-device-tools.md`; tool contracts:
 > `references/37-device-tool-reference.md`. A client too old for the tools still follows
@@ -84,8 +84,9 @@ If you are handed a log rather than a symptom, start with `13-log-interpretation
 (profile the templates, find the last healthy sequence, rule out the noise families) and
 come back here for the fix. For anything non-trivial collect a bundle: `sudo netzilo debug bundle -A` (anonymized). For
 intermittent issues raise the level (`netzilo debug log level debug`, or `mod.loglevel`),
-wait for the problem to recur, then bundle; do not use `netzilo debug for`, which runs
-`netzilo down` internally and so logs the device out. The bundle zips the whole log
+wait for the problem to recur, then bundle. `netzilo debug for` runs down/up steps
+internally: on clients 5.6.645 and later they only disconnect, on older clients they log
+the device out, so there use the level-and-bundle route. The bundle zips the whole log
 folder plus `status.txt` — on Windows that folder also holds `config.json` and
 `token.dat`, so keep the bundle private.
 
@@ -126,7 +127,8 @@ server-side event it pairs with, and which side owns the fix.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `NeedsLogin` after it worked before | session expired (peer login expiration, account default 24 h for SSO peers), or the client was logged out: `netzilo down`, `mod.disconnect`, `netzilo service stop`/`restart`, or a binary replacement followed by a restart all log the device out | `netzilo up` at the device; for servers use a setup key so expiration does not apply |
+| `NeedsLogin` after it worked before | session expired (peer login expiration, account default 24 h for SSO peers); the identity provider refused to refresh the session (the user was disabled, or their IdP session was revoked: the server ends the login and the client logs `the user's session ended: the client stops until the user signs in`); or the user signed out: `netzilo down`, `mod.disconnect`, the tray's **Disconnect** (on clients before 5.6.645 also `netzilo service stop`/`restart` and a binary replacement followed by a restart) | `netzilo up` at the device; for servers use a setup key so expiration does not apply |
+| `this device is registered to another user: run "netzilo deregister --config <path>" to sign in as a different user` (foreground `up`), or the service log `this device is registered to another user: it starts over (a new key) for the user signing in` | a different user signed in on a device whose peer belongs to someone else; the server refuses it with `FailedPrecondition` `this device is registered to another user; deregister it to sign in as a different user` | foreground: run the printed `netzilo deregister --config <path>`, then `up` again. Service with SSO or a PAT: nothing to do, the client already registered a new peer for the new user; delete the other user's old peer in the dashboard if it is no longer used. Only the owner (or a setup-key device for itself) can free a peer (`06` `netzilo logout`) |
 | `LoginFailed` | the last login attempt failed for a reason other than a rejected session: management unreachable, TLS failure, wrong URL, **an invalid setup key, or an invalid sign-in token** | read the reason on the `failed login:` line of the client log; for reachability `curl -sS -o /dev/null -w "%{http_code}\n" https://<mgmt-host>/api/users` should return `401`; check proxy/firewall; for keys see the rows below |
 | `login failed: … failed adding new peer: account not found` | the setup key is unknown to this server: mistyped, deleted, or created on another server or account | check `diag.config` `managementUrl`; create or copy a key from this server's Setup Keys |
 | `login backoff cycle failed: … couldn't add peer: setup key is invalid` | the key exists but is expired, revoked, or over its usage limit (printed after about 30 s of retries) | create a new key in Setup Keys, or raise the limit (`references/24-peers-and-setup-keys.md`) |
@@ -162,7 +164,7 @@ single-peer reads. Read `netzilo status -d` for the affected peer.
 | `Connected` but no traffic, handshake older than ~3 min | tunnel stale / packets dropped | PSK mismatch (`--preshared-key` on one side only)? MTU is fixed at 1280 so MTU is rarely the cause; raise the log level to `debug` and read the ICE and handshake lines (§11) |
 | Peer not listed at all | policy does not connect these two groups | Dashboard → Network → Policies: both peers must be in groups covered by an enabled policy; remember only `accept` rules exist and TCP/UDP one-way rules need ports |
 | Peer listed, `ping` works, service port refused | policy allows the protocol but not the port, or the target's OS firewall | check policy ports; check local firewall on the target |
-| Everything worked, then all peers dropped after a network change | network monitor restarted the engine (`Network monitor: default route changed`); the monitor is on by default on Windows and macOS only; on Linux it runs only when `--network-monitor` was set, so each peer recovers only when ICE fails and reconnects, which can take tens of seconds | wait 10–20 s and read `diag.status` `{"full": true}` again. `netzilo refresh` (`mod.refresh`) re-syncs but does not rebuild tunnels. `netzilo down`, `netzilo service stop` and `netzilo service restart` all log the device out; use them only with a re-enrolment plan (a setup key, or the person present for an SSO sign-in). Repeated drops: `38-device-diagnosis-method.md` §4.9 |
+| Everything worked, then all peers dropped after a network change | network monitor restarted the engine (`Network monitor: default route changed`); the monitor is on by default on Windows and macOS only; on Linux it runs only when `--network-monitor` was set, so each peer recovers only when ICE fails and reconnects, which can take tens of seconds | wait 10–20 s and read `diag.status` `{"full": true}` again. `netzilo refresh` (`mod.refresh`) re-syncs but does not rebuild tunnels. `netzilo service restart` rebuilds everything and keeps the device signed in on clients 5.6.645 and later; `netzilo down` signs the person out (an SSO device then needs them at the device), and on older clients `service stop`/`restart` log the device out too, so use those only with a re-enrolment plan (a setup key, or the person present for an SSO sign-in). Repeated drops: `38-device-diagnosis-method.md` §4.9 |
 | Access denied events `peer.access.blocked` in Activity | a posture check failed | event meta names the check and reason; fix device posture or the check |
 
 Reference: two peers talk only if an **enabled policy** covers a group of each, and every
@@ -248,7 +250,7 @@ passes names to it (`socks5h://127.0.0.1:<port>`, not `socks5://`).
 | Route present but traffic fails | policy from the client's group to the **routing peer's** group must allow the traffic; masquerade must be on unless the LAN routes back to `100.64.0.0/10`; the routing peer must be Linux with IP forwarding (the client enables it) |
 | Overlapping routes (same CIDR via two networks) | `netzilo routes select <id>` to pin one; `select all` restores default |
 | Exit node: no Internet | IPv6 is blocked by design (no `::/0`); add a DNS server without match domains to the same distribution group; check the exit node's own egress |
-| Log `This agent version: <v>, doesn't support default routes, received <prefix>, skipping this prefix` | the client received a very wide prefix (`/7` or wider, including `0.0.0.0/0`) and refused to install it: either the client is too old for exit nodes, or it runs with `NB_DISABLE_CUSTOM_ROUTING=true` in its service environment | upgrade the client, or remove the variable (both need a service restart, which logs the device out — `06-client-cli-reference.md` §2) |
+| Log `This agent version: <v>, doesn't support default routes, received <prefix>, skipping this prefix` | the client received a very wide prefix (`/7` or wider, including `0.0.0.0/0`) and refused to install it: either the client is too old for exit nodes, or it runs with `NB_DISABLE_CUSTOM_ROUTING=true` in its service environment | upgrade the client, or remove the variable (both need a service restart, which on clients before 5.6.645 logs the device out — `06-client-cli-reference.md` **Service safety**) |
 | Exit node on Linux client fails with sysctl error | see §5 `NB_USE_LEGACY_ROUTING` |
 | Domain route not updating | `--dns-router-interval` (default 1m); "Keep Routes" retains old IPs by design |
 
@@ -279,8 +281,8 @@ to use the proxy are affected.
 | `MITM: certutil -addstore failed` (Windows) | the CA did not reach the Local Machine Root store; from an elevated or SYSTEM shell run `certutil -addstore -f Root "%ProgramData%\Netzilo\netzilo-ca.pem"` and check that security software did not block it (`references/40-windows-hosts.md`) |
 | Node-based tools (Claude Code, Codex, other CLIs) fail TLS on Windows although browsers work | the client sets `NODE_EXTRA_CA_CERTS` machine-wide, but processes started from a desktop session that already existed keep their old environment | the person signs out of Windows and back in (a new terminal is not enough), then starts the tool again |
 | `MITM: existing CA files invalid (…) — regenerating` | the client created a **new** CA; every trust that was copied by hand from the old one (Firefox profiles, Java `cacerts`, Python or other CA bundles, copies of the file that `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` point at) is now stale | redo each manual trust step above with the new `netzilo-ca.pem`; the OS trust store is updated by the client itself |
-| `MITM: user cancelled the authorization dialog — CA not installed` (macOS) | run the manual macOS command above; `sudo netzilo service restart` shows the dialog again but also logs the device out |
-| `WSS server: could not load CA cert (WSS on port 41337 disabled)` | delete `netzilo-ca.pem`/`netzilo-ca-key.pem` in the config dir and restart the service (regenerates the CA, so redo manual trust as in the row above; the restart logs the device out, see `06-client-cli-reference.md` §2) |
+| `MITM: user cancelled the authorization dialog — CA not installed` (macOS) | run the manual macOS command above; `sudo netzilo service restart` shows the dialog again (on clients before 5.6.645 it also logs the device out) |
+| `WSS server: could not load CA cert (WSS on port 41337 disabled)` | delete `netzilo-ca.pem`/`netzilo-ca-key.pem` in the config dir and restart the service (regenerates the CA, so redo manual trust as in the row above; on clients before 5.6.645 the restart logs the device out, see `06-client-cli-reference.md` **Service safety**) |
 | `MacFilter: NetziloFilterManager not found alongside daemon binary; extension must be installed manually` | the binary is not running from `/Applications/Netzilo.app`; reinstall the pkg |
 | `MacFilter: manager exited with error` | approve the system extension: System Settings → General → Login Items & Extensions → Network Extensions |
 | `NWFilter: init failed` / `nwfilter.exe not found` (Windows) | reinstall; check AV quarantine of `nwfilter.exe` |
@@ -297,7 +299,8 @@ More in `10-ai-security-aidr.md` §9.
 | Symptom | Fix |
 |---|---|
 | Linux one-liner: `netzilo: command not found` afterwards | script needs `sudo` and `wget`; check `/usr/bin/netzilo` exists |
-| After Linux one-liner the peer appears twice / asks to log in | the script runs `netzilo down` (logout + key reset); delete the stale peer in the dashboard, re-enrol. Replacing the binary and restarting the service does the same (a service stop is a full logout), so plan re-enrolment for every upgrade: a setup key for servers, the person present for SSO devices |
+| After Linux one-liner the device asks to enrol / the peer appears twice | the script runs the installed client's `service uninstall`, which frees the device: a 5.6.645+ client deregisters it (one peer, removed by the server), an older client resets its key without telling the server (the old peer stays: delete it). Re-enrol. To upgrade without re-enrolling, replace the binary and `service restart` (on 5.6.645+ a restart keeps the device; older clients log out on any service stop) |
+| `Logged out. This device was reset, but its Netzilo server did not deregister it (not reached, or an older server): an administrator may remove the old device there.` | `netzilo logout`/`deregister` or uninstall ran offline, against a server before 5.6.645, or with no valid token of the peer's owner (management logs `peer <id> not deregistered: the request carries no valid token of its user`) | delete the old peer in the dashboard (`24` §2); the device itself is already reset |
 | Windows: `Admin mode is already installed, please uninstall Netzilo Client and try again.` | a per-user (non-administrator) install was attempted over an administrator install | install elevated, or uninstall first (`references/40-windows-hosts.md`) |
 | Windows: `netzilo` is not recognised in a terminal | the installer adds `%ProgramData%\Netzilo Client\` to the PATH, but terminals opened before the install keep the old PATH | open a new terminal, or call `"%ProgramData%\Netzilo Client\netzilo.exe"` directly |
 | macOS: CLI not on PATH | new terminal or full path; PATH line is appended to `~/.zshrc` of the installing user only |
@@ -319,7 +322,8 @@ foreground run is needed. Reproduce, read with `diag.grep` or bundle, then set t
 back to `info`.
 
 A **persistent** level means changing the service definition, and every way of doing that
-stops the service, which logs the device out (`06-client-cli-reference.md` §2):
+stops the service: the device disconnects briefly, and on clients before 5.6.645 it is
+logged out (`06-client-cli-reference.md` **Service safety**):
 
 ```bash
 # any OS: bake the level into the service arguments

@@ -7,7 +7,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 43810
+chars: 43930
 sections:
 - id: '1'
   title: Escalate only when the answer needs the source code
@@ -30,7 +30,7 @@ sections:
   chars: 2071
 - id: '4'
   title: Collect
-  chars: 10343
+  chars: 10463
 - id: '5'
   title: Correlation keys — include these explicitly
   chars: 1239
@@ -246,9 +246,11 @@ sudo netzilo debug bundle          # omit -A unless §7 says otherwise
 ```
 
 Or capture a fixed window. This takes the client **down**, traces, brings it up, waits,
-and takes it down again. Each "down" is a full logout: the device's keys are reset and an
-SSO device needs an interactive sign-in before it comes back. It is a destructive step —
-get an explicit "yes" first — and the log-level approach above is preferred:
+and takes it down again. On clients 5.6.645 and later the downs only disconnect (the
+device stays signed in); on older clients each "down" is a full logout: the device's keys
+are reset and an SSO device needs an interactive sign-in before it comes back. Either way
+the device is offline during it — get an explicit "yes" first — and the log-level
+approach above is preferred:
 
 ```bash
 sudo netzilo debug for 5m

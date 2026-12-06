@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 10323
+chars: 11274
 sections:
 - id: '1'
   title: Model
-  chars: 2494
+  chars: 3102
 - id: '2'
   title: Field reference
   chars: 1513
@@ -23,7 +23,7 @@ sections:
   chars: 2105
 - id: '5'
   title: Diagnosis
-  chars: 2949
+  chars: 3292
 ---
 # Admin Skill — DNS Management
 
@@ -42,6 +42,13 @@ diagnosis.
   the network domain: `<label>.netzilo.network` (self-hosted servers use the domain set
   at installation; the default is `netzilo.network`). Resolution is served by a local
   resolver inside the client on each peer.
+- **Which peer names a device resolves** (client and server 5.6.648+): the client builds
+  the peers' zone itself from the peers it can connect to (its policies) plus itself,
+  `A` records with TTL 300, and the server no longer sends the zone to such clients. A
+  device therefore resolves the names of exactly the peers its policies reach, and a
+  policy change updates its names with its peer list. Older clients (or an older server)
+  get the zone from management as before. Custom zones of other domains are unaffected.
+  The client's debug log shows `local DNS zone <domain>: N records` after each map.
 - A **nameserver group** (called **DNS Server** in the UI) is up to **3** upstream
   servers (IP + port, UDP) plus **distribution groups** (which peers receive it),
   optional **Match Domains** (split DNS) and **Mark match domains as search domains**.
@@ -176,6 +183,7 @@ Windows specifics: the primary resolver is set on the `wt0` adapter
 | Internal names resolve to public IPs | split-DNS group missing the domain; the OS ignores match domains (Linux resolvconf/file mode; on Windows a GPO-pushed NRPT policy that overrides local rules); or the group was deactivated after upstream timeouts | add domain; ship a primary group; `Get-DnsClientNrptPolicy`; next row |
 | Lookups take 15–45 s or fail intermittently | upstreams time out (15 s each); after 5 failures `all queries to the upstream nameservers failed with timeout` and `Temporarily deactivating nameservers group due to timeout`, until `upstreams … are responsive again. Adding them back to system` | make the upstream reachable through the tunnel (route + policy for UDP/TCP 53) or replace it |
 | Only some peers resolve internal names | distribution groups | add the group |
+| A device resolves some peer names but not others (`NXDOMAIN` for a peer that exists) | 5.6.648+ clients resolve only the peers their policies let them connect to; no policy from this device's groups to that peer | add or fix the policy (`20` §6); the name appears with the next network map. Debug log: `local DNS zone <domain>: N records` |
 | `the DNS manager of this peer doesn't support custom port. Disabling primary DNS setup.` | something else owns port 53 on the peer | free port 53, or `netzilo up --dns-resolver-address 127.0.0.1:5053` on macOS or Linux with systemd-resolved (the only managers that accept a custom port) |
 | `diag.dns` says the tunnel cannot resolve `<peer>.netzilo.network` | the lookup went to the upstream, not to the local resolver | repeat with `server` set to the `DNS loopback listener started on` address (§4.6) |
 | Search domain ignored | toggle off, or no match domains | enable "Mark match domains as search domains" |

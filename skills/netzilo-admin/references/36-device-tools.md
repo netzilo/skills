@@ -8,7 +8,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 18533
+chars: 18675
 sections:
 - id: '0'
   title: When to reach for a device, and when not to
@@ -30,7 +30,7 @@ sections:
   chars: 540
 - id: '6'
   title: Changing a device well
-  chars: 2106
+  chars: 2248
 - id: '7'
   title: 'Shell: the last tool, not the first'
   chars: 965
@@ -256,11 +256,13 @@ Three tools change a device.
   separate logout; the person signs in again. It is destructive: explicit "yes" first,
   even on the caller's own device.
 
-**Never stop or restart the Netzilo service remotely as a "safe" step.** Stopping or
-restarting the service, and replacing the binary then restarting it, runs the same full
-client shutdown as `netzilo down`: the device is logged out, its keys are reset, and an
-SSO device needs an interactive sign-in before it works again. Through `shell.run` it also
-cuts the connection the tools travel on, so you cannot see the result. To re-sync, use
+**Never stop or restart the Netzilo service remotely as a "safe" step.** Through
+`shell.run` it cuts the connection the tools travel on, so you cannot see the result, and
+a device that does not come back answers nothing. On clients **before 5.6.645** it is also
+a full logout: stopping or restarting the service, and replacing the binary then
+restarting it, ran the same shutdown as the old `netzilo down` (device logged out, keys
+reset, an SSO device needs an interactive sign-in). On 5.6.645 and later a stop only
+disconnects and the device comes back signed in. To re-sync, use
 `mod.refresh`. If a restart is truly needed, it is a destructive action: say so, get the
 "yes", and make sure the person can sign in at the device.
 

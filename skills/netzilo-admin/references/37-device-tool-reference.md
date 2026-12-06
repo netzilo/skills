@@ -8,7 +8,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 27343
+chars: 27679
 sections:
 - id: '0'
   title: The contract every tool shares
@@ -48,10 +48,10 @@ sections:
   chars: 646
 - id: '12'
   title: '`mod.disconnect` — bring the client down'
-  chars: 990
+  chars: 1174
 - id: '13'
   title: '`shell.run` — a program on the device'
-  chars: 2889
+  chars: 3041
 ---
 # Netzilo — Device Tool Reference (contracts, arguments, outputs, OS notes)
 
@@ -444,10 +444,12 @@ stays as it is. Same on every OS. Not user-visible, and it never logs the device
 
 ## 12. `mod.disconnect` — bring the client down
 
-No arguments. **Logs the client out**, exactly like `netzilo down`: the tunnel comes down,
-the stored session is cleared and the local keys are reset, so the next sign-in
-registers the device afresh (an SSO device needs an interactive sign-in at the device; a
-setup-key device needs `netzilo up --setup-key` again). The result is returned first,
+No arguments. **Signs the person out**, exactly like `netzilo down`: the tunnel comes
+down and the stored session is cleared. On clients 5.6.645 and later the device stays
+registered (key and configuration kept): an SSO device needs the person to sign in again,
+a setup-key device reconnects with `netzilo up`. On older clients it also reset the local
+keys, so the next sign-in registered the device afresh (a setup-key device needed
+`netzilo up --setup-key` again). It never deregisters the device. The result is returned first,
 marked `applied: false` with a `detail` saying it is scheduled, and the disconnect
 happens the moment the result has left the device, because it tears down the connection
 the result travels on. **The device then stops answering tools** until someone brings
@@ -503,7 +505,8 @@ anything interactive hangs until the timeout.
 
 **Never** with `shell.run`: anything destructive; reading credential files (`config.json`,
 `token.dat`, `*.pem`, `*.key`, browser stores); installing software or changing network
-settings; `netzilo up`/`down` or `netzilo service stop`/`restart` (each stop logs the
-device out and ends your access to it; use `mod.refresh`, or `mod.disconnect` with
-consent); working around a `disabled` or `403`
+settings; `netzilo up`/`down`/`logout`/`deregister` or `netzilo service
+stop`/`restart`/`uninstall` (each ends your access to the device; `down` signs the person
+out, `logout`/`deregister`/`uninstall` free the device, and on clients before 5.6.645 a
+service stop logs out too; use `mod.refresh`, or `mod.disconnect` with consent); working around a `disabled` or `403`
 answer; piping a whole log into the result (search on the device with `diag.grep`).

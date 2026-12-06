@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 17081
+chars: 18092
 sections:
 - id: '1'
   title: Roles and visibility
-  chars: 1216
+  chars: 1294
 - id: '2'
   title: Users page — reference
   chars: 2211
@@ -29,7 +29,7 @@ sections:
   chars: 1403
 - id: '7'
   title: Diagnosis
-  chars: 2396
+  chars: 3329
 - id: '8'
   title: Rules that refuse a change, and why
   chars: 2738
@@ -63,7 +63,7 @@ Ownership?" — the current owner becomes Admin.
 
 **Profile Settings** (account menu → Profile Settings, `/team/user`) is where a regular
 user manages themselves: Name, E-Mail, Status and Last login read-only, and their own
-**Access Tokens** (Create Access Token: Name, Expires in 1–365 days; delete). The
+**Access Tokens** (Create Access Token: Name, **This token expires** — "Disable to create a token that never expires" — and Expires in 1–365 days; delete). The
 **AI Gateway** token the Workplace creates for them appears in the same list.
 
 ---
@@ -198,17 +198,19 @@ Token body: `{name, expires_in (1–365 days), scope: "" | "mcp"}` — leave `sc
 |---|---|---|
 | Invited user never gets the e-mail | identity provider has no SMTP (self-hosted default) | configure SMTP (`04` §6) or use Create password |
 | Invite refused with `IdP manager must be enabled to send user invites` (HTTP 412) | the server has no identity-provider manager configured, so it cannot create the IdP user or send mail | use **Create password**; or configure the IdP manager (`04` §8) |
+| Invite refused with `the Zitadel IdP must be configured to send user invites` (HTTP 412) | invites create the user in Zitadel; this server has no Zitadel client configuration (another IdP manager) | use **Create password**; or configure Zitadel (`04` §8) |
 | "If a user already has a Netzilo account, you can't invite them" | e-mail already exists | they log in; same-domain auto-join |
 | User logs in but sees only Workplace | role `user` | change role |
 | User sees `/install` only | Permissions → portal disabled, or `dashboard_view` blocked | toggle |
 | User's peers lack the groups | propagation off, or Save Changes answered "No" to applying to peers | enable propagation; save with Yes |
-| JWT groups not syncing | claim name wrong or **empty** (management log: `JWT groups are enabled but no claim name is set`, ERRO); group names differ from token values; groups don't exist | set the JWT claim; create groups with the exact names |
+| JWT groups not syncing | claim name wrong or **empty** (management log: `JWT groups are enabled but no claim name is set`, ERRO); group names differ from token values; groups don't exist; the save failed (`jwt group sync: account <id> not saved …`, ERRO) | set the JWT claim; create groups with the exact names; a failed save is retried at the user's next sign-in |
+| Groups from the IdP appear a moment after sign-in, not at once | by design (5.6.644+): token groups are applied about 0.5 s after the sign-in, in one save per account, plus any wait for the account's other writers | nothing; check again after a few seconds |
 | Everyone locked out after enabling JWT allow group | admins not in the group | fix IdP group; or `PUT /api/accounts/{id}` via an Agent token to clear `jwt_allow_groups` |
 | Cannot delete a group | still referenced | Settings → Groups usage counts |
 | Cannot delete/demote Owner | by design | transfer ownership first |
 | `maximum number of users reached` (HTTP 409 on `POST /api/users`) | Free plan (5 users, Agents included) | delete a user or upgrade (`31` §2). Treat the plan as the cause **only** when this exact text is returned; a 409 with any other body (e.g. an existing e-mail) is not a limit |
 | Token creation fails for another human user | admins and owners manage tokens on their own profile, on Agents and on **regular users**; never on another admin's or owner's | for an admin or owner, they create it themselves; otherwise use an Agent |
-| Access token stopped working | expired (1–365 days) or deleted; user blocked | new token |
+| Access token stopped working | expired (1–365 days) or deleted; user blocked. An expired one leaves a `user.failedlogin` event with `error_type: expired_token` and the token's name (at most one a minute per token) | new token; for a service that must not stop, a token that never expires (**This token expires** off) or one the service renews itself (the AI Gateway does, `27` §2) |
 
 Events: `user.invite`, `user.join`, `user.role.update`, `user.block/unblock`,
 `user.delete`, `user.group.add/delete`, `service.user.create/delete`,

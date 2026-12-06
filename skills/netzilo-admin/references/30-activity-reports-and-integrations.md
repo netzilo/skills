@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 44499
+chars: 47364
 sections:
 - id: '1'
   title: Activity → Events
-  chars: 7840
+  chars: 10581
 - id: 1a-edge-sessions-ai-sessions
   title: 1a. Edge → Sessions (AI sessions)
   chars: 3682
@@ -26,7 +26,7 @@ sections:
   chars: 9872
 - id: '5'
   title: Procedures
-  chars: 2036
+  chars: 2160
 - id: '6'
   title: Diagnosis
   chars: 6222
@@ -84,7 +84,7 @@ Event categories and the most useful codes:
 | Category | Codes |
 |---|---|
 | Administration | `user.peer.add`, `setupkey.peer.add`, `user.peer.delete`, `peer.rename`, `peer.group.add/delete`, `peer.ssh.enable/disable`, `peer.login.expiration.enable/disable`, `peer.login.expire`, `peer.approve`, `policy.add/update/delete`, `group.add/update/delete`, `route.add/update/delete`, `nameserver.group.*`, `dns.setting.*`, `setupkey.add/update/revoke/overuse/deleted`, `user.invite/join/block/unblock/delete`, `user.role.update`, `user.group.add/delete`, `service.user.create/delete`, `personal.access.token.create/delete`, `account.setting.*`, `transferred.owner.role`, `posture.check.created/updated/deleted`, `profile.created/updated/removed`, `guardrail.*`, `filter.*`, `gateway_provider.*`, `gateway_limit.*`, `gateway_mcp_server.*`, `gateway_virtual_mcp.*`, `published_app.created/updated/removed`, `ai.provider.*`, `integration.*`, `subscription.updated`, `tenant.updated`, `report.*`, `dashboard.login` |
-| Access Control | `peer.access.granted`, `peer.access.blocked`, `peer.access.target`, `peer.access.target.blocked`, `browser.url.access`, `user.login`, `user.logout`, `workspace.app.started`, `session.recorded`, `gateway.credential_refused`, `mcp.connected`, `mcp.disconnected`, `mcp.reauth_required`, `published_app.access_allowed`, `published_app.access_not_admitted` |
+| Access Control | `policy.evaluation`, `peer.tunnel.established`, `peer.tunnel.failed`, `peer.tunnel.disconnected` (clients 5.6.643+ on a current server, below), `peer.access.granted`, `peer.access.blocked` (older clients), `peer.access.target`, `peer.access.target.blocked`, `browser.url.access`, `user.login`, `user.logout`, `workspace.app.started`, `session.recorded`, `gateway.credential_refused`, `mcp.connected`, `mcp.disconnected`, `mcp.reauth_required`, `published_app.access_allowed`, `published_app.access_not_admitted` |
 | Data Exfiltration | `browser.data.redacted`, `browser.data.print.blocked`, `browser.data.clipboard.blocked`, `browser.download.content`, `browser.data.classified`, `browser.data.code.upload.blocked`, `browser.data.screenshot.blocked`, `workspace.print.blocked` |
 | Policy Violation | `browser.download.file`, `browser.upload.file`, `browser.url.blocked`, `browser.isolation.*.required`, `browser.posture.check`, `workspace.posture.check`, `browser.data.code.redacted`, `browser.exception.request`, `published_app.access_denied` |
 | Suspicious | `workspace.selfdefense.activated`, `workspace.injection.detected`, `browser.data.prompt.injection.blocked`, `user.failedlogin` |
@@ -128,6 +128,30 @@ available for `<program>` in the browser" — one per tab session the first time
 behaviour, with the session id, program, device and source `extension` in the JSON;
 "Session snapshot is available for peer `<peer>`" is the device form (no longer created;
 a device's AI sessions are listed in Edge → Sessions).
+
+**Network access rows (access events v2).** A server that advertises `AccessEventsV2` to
+the client (current servers do) gets these from a client that supports them, in place of
+the per-policy `peer.access.granted`/`peer.access.blocked` rows of every evaluation; older
+clients keep sending the old rows, so both shapes appear in a mixed fleet:
+
+| Display name | Code | When | Meta |
+|---|---|---|---|
+| Policies evaluated | `policy.evaluation` | only when the outcome changed (which policies apply and why the others do not; peer counts joining or leaving do not count) | `serial`, `trigger` (`start`, `network_update`, `posture_change`), `applied_count`, `not_applied_count`, `applied[]` (`policy_id`, `policy`, `rules`, `peers`), `not_applied[]` (`policy_id`, `policy`, `posture_check`, `reason`: a policy fails to apply only on a failed posture check) |
+| Peer access granted | `peer.tunnel.established` | a tunnel to another peer came up | `remote_key`, `remote_peer`, `remote_ip`, `remote_peer_id` (added by the server), `connection` (`direct`/`relayed`), `local_candidate`, `remote_candidate`, `local_endpoint`, `remote_endpoint`, `relay_server`, `rosenpass`, `setup_ms`, `attempts` |
+| Peer access failed | `peer.tunnel.failed` | a run of failed attempts, reported once until the tunnel is up | `reason` (`ice_failed`, `timeout`, `signal_unavailable`; the server rewrites `timeout` to `peer_offline` when the other peer is not connected), `error`, `attempts`, plus the remote fields |
+| Peer disconnected | `peer.tunnel.disconnected` | a tunnel that was up ended | `reason` (`ice_disconnected`, `closed`), `connection`, `duration_s`, plus the remote fields |
+
+Host access (`peer.access.target` / `peer.access.target.blocked`, "Target access granted /
+blocked") from such clients arrives as **30-second windows** per (source, destination,
+protocol, port, process, verdict), with `window_start`, `window_end`, `first_seen`,
+`last_seen`, `packets` (userspace firewall) and `connections` (Windows filter). The server
+merges windows that follow each other within 60 s into one **access flow** (table
+`access_flows`, PostgreSQL only; SQLite and MongoDB event stores do not keep them, and no
+retention job deletes them). The Activity page and `/api/events/paginated` show each flow
+as one row of the network event it gathers, with an id `flow-<n>`, merged with the other
+events and filterable by the same codes, user, dates and search. Event Streaming (SIEM)
+still receives **one event per window** shaped like the old single-decision event, so
+existing SIEM rules keep matching.
 
 API: `GET /api/events/paginated?limit=100&offset=0&date_from=<ISO>&date_to=<ISO>&user=<email>&code=<code>&code=<code>&q=<text>` →
 `{events[], pagination{total,limit,offset,has_more,total_pages}}`. Omit `order` when
@@ -518,8 +542,9 @@ if it does, the dashboard is out of date.
 - **Weekly access review**: Events → type `peer.access.blocked` + `user.failedlogin` +
   Policy Violation category, last 7 days, export CSV per page or pull
   `/api/events/paginated` with `limit=1000`.
-- **Prove who reached what**: `peer.access.granted` (names the policy) and
-  `peer.access.target` events per user.
+- **Prove who reached what**: `peer.tunnel.established` (current clients; older clients:
+  `peer.access.granted`, which names the policy), `policy.evaluation` for which policies
+  applied, and `peer.access.target` events (flows) per user.
 - **Investigate an AI incident**: contain first with an isolation if the activity may
   still be running (the session's **Response Action** menu, or Edge → Governance →
   Actions; `51-ai-response-actions.md` §10). Events → category AI Edge → read the `ai.*` rows for

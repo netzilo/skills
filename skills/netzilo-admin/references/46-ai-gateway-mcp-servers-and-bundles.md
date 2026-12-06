@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 24805
+chars: 25233
 sections:
 - id: '1'
   title: MCP server — field reference
@@ -20,22 +20,22 @@ sections:
   chars: 965
 - id: '4'
   title: Users' sign-ins and header values
-  chars: 2890
+  chars: 2943
 - id: '5'
   title: How a tool call is governed
   chars: 1875
 - id: '6'
   title: Clients that sign in themselves at the gateway (OAuth 2.1)
-  chars: 6221
+  chars: 6251
 - id: '7'
   title: API
   chars: 1114
 - id: '8'
   title: Diagnosis
-  chars: 3457
+  chars: 3728
 - id: '9'
   title: Limits to state before a customer discovers them
-  chars: 1399
+  chars: 1473
 ---
 # Admin Skill — MCP Servers, MCP Bundles and Sign-ins (AI Gateway)
 
@@ -187,8 +187,9 @@ the server gives `the server refused these values (HTTP 401)`; every declared na
 required (`a value for X-API-Key is required`). The OAuth popup returns to
 `<dashboard>/mcp-signin-done`, which completes the sign-in for the user who started it
 (`the sign-in expired or was not started here`, `the sign-in was started by someone
-else` otherwise; a flow lives 10 minutes in management's memory — with several management
-replicas and no session affinity a sign-in can fail this way).
+else` otherwise; a flow lives 10 minutes in Redis (`nb:mcpflow:<state>`), so the callback
+may reach any management replica or a restarted one; only a server without Redis keeps it
+in one process's memory).
 
 Admin equivalents: `POST /api/edge/mcp-servers/{id}/oauth` (shared sign-in),
 `DELETE /api/edge/mcp-servers/{id}/credential` (remove the shared credential;
@@ -302,7 +303,7 @@ does not name itself).
 | `gateway SSO metadata invalid: token_endpoint: must be same-origin as inferenceGatewayBaseUrl` | gateway (or the reverse proxy in front of a published address) too old: its metadata pointed at management | upgrade it |
 | `gateway SSO: server does not advertise device_authorization_endpoint` | gateway or management too old | upgrade; re-read `<gateway>/anthropic/.well-known/oauth-authorization-server` |
 | `gateway SSO device init failed: HTTP 400` | management too old (it required a client id) | upgrade management |
-| waits after Allow | polls every 5 s; approval not collected within 5 minutes; a management restart or another replica (§9) | a few seconds; else sign in again |
+| waits after Allow | polls every 5 s; approval not collected within 5 minutes (pending sign-ins survive a management restart and any replica answers, §9) | a few seconds; else sign in again |
 
 Per address, management allows 30 device sign-in starts per 10 minutes
 (429 `too many sign-ins from this address; try again later`).
@@ -359,12 +360,12 @@ reference data, not a list of what is configured.
 | Tool answers `Connect <server> in your Workplace before using its tools: …` | same, from an agent | the user connects at the link |
 | "Sign-in failed" with `client registration refused … invalid_redirect_uri` | the provider refuses Netzilo's callback or dynamic registration | register a client at the provider with the callback URI; enter the Client ID/secret on the server (§2) |
 | "Sign-in failed" with `the server's authorization endpoints could not be discovered` | no discovery metadata at the server | fill Authorize URL / Token URL (and Client ID) by hand |
-| `the request reached management under an unknown host` | sign-in started against management at an address that is not the dashboard host or `api.<dashboard host>` | use the dashboard's address |
-| `the sign-in expired or was not started here` after the popup | more than 10 minutes, or another management replica | retry; single replica or session affinity |
+| `the request reached management under an unknown host` | sign-in started against management at an address that is not the dashboard host or `api.<dashboard host>`, and management has no dashboard address to fall back to. Since 5.6.647 a sign-in from the desktop or mobile app (which reach management at its own address) returns through the dashboard's address | use the dashboard's address; check the dashboard (logout redirect) URL in management's configuration |
+| `the sign-in expired or was not started here` after the popup | more than 10 minutes; on a server without Redis also another management replica or a restart | retry |
 | Claude Desktop **Sign in with your organization** fails at once (`discovery failed: 401`, `HTTP 405 … /v1/messages`) | the endpoint in Claude is not `<gateway>/anthropic` | set it exactly (§6.2) |
 | Claude Desktop says the metadata is invalid or lacks `device_authorization_endpoint`, or `device init failed: HTTP 400` | gateway, reverse proxy or management older than the device sign-in | upgrade; `GET <gateway>/anthropic/.well-known/oauth-authorization-server` shows what the gateway serves |
 | Consent page "That code was not found or has expired" | mistyped code, or more than 10 minutes | retype; start again in Claude |
-| Allowed on the consent page, the app never signs in | the token was not collected within 5 minutes; management restarted; another replica | sign in again; single replica or session affinity |
+| Allowed on the consent page, the app never signs in | the token was not collected within 5 minutes (a server without Redis also loses it on a restart or another replica) | sign in again |
 | `the server refused these values (HTTP 401)` | wrong header values | the user re-enters them |
 | Tool call `Tool execution failed: Blocked by rule: <name>` | a guardrail blocked the result | expected; the event names the rule |
 | Tools tab "The gateway did not list tools for this server." | server unreachable **from the gateway host**, credential rejected, stdio command failed | gateway log `… applied to the upstream as /mcp/<slug>` then the upstream's error at `--ai-upstream-log-level debug` |
@@ -388,9 +389,10 @@ result text.
 - **Secrets are stored as provider keys are**: encrypted in the database when database
   encryption is on (`52-database-encryption.md`), masked in the API, clear to the
   gateway's service token.
-- **Sign-in flows live in one management process** for 10 minutes — MCP-server
-  sign-ins, connector sign-ins and device sign-ins alike; several replicas need session
-  affinity, and a management restart drops sign-ins mid-flight.
+- **Sign-in flows are kept in Redis** for 10 minutes — MCP-server sign-ins, connector
+  sign-ins and device sign-ins alike; any management replica can continue them and a
+  restart does not drop them (`02` §21). Per address, management counts its limits across
+  replicas (per replica while Redis fails).
 - **The device sign-in exists only under `<gateway>/anthropic`**; `/v1` and `/openai`
   are token-only. A token from a gateway sign-in lasts 1 day (refresh 30 days); per
   address, 30 device sign-in starts and 20 client registrations per 10 minutes.

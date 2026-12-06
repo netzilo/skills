@@ -8,14 +8,14 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 25578
+chars: 25646
 sections:
 - id: '1'
   title: What a regular user can see through the API
   chars: 6397
 - id: '2'
   title: What you may do on their device
-  chars: 2164
+  chars: 2232
 - id: '3'
   title: The questions a regular user brings, and where each one ends
   chars: 13172
@@ -116,7 +116,8 @@ and your own obligation (`SKILL.md` rule 3) is unchanged:
 - **`mod.disconnect` ends the conversation's reach.** The client goes down, the person is
   signed out, and the device answers nothing until they sign in again themselves. Say so,
   get the "yes", and prefer `mod.refresh`. Never stop or restart the Netzilo service to
-  "reset" the connection: that also logs the device out (`36-device-tools.md` §6).
+  "reset" the connection: it ends the conversation's reach too, and on clients before
+  5.6.645 it also logs the device out (`36-device-tools.md` §6).
 - **A device that has lost its management connection cannot be reached at all** —
   offline, stopped, or its login expired. Work from `GET /api/peers` (`connected`,
   `last_seen`, `login_expired`) and ask the person for `netzilo status` output or a

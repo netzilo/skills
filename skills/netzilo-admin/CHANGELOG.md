@@ -7,6 +7,68 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.22.0 — 2026-12-06
+
+Netzilo Server 5.6.643–5.6.648 and clients 5.6.645+: several Management and Signal
+replicas behind a load balancer, signing out versus freeing a device, access events v2,
+registration bursts, and the server log lines that go with them. Minor version: new
+procedures.
+
+- `02` §21 (new): several Management and Signal replicas (multi-pod) — what the replicas
+  share (Redis account entry and version, cluster write count, `lock:rmw`/`lock:account`
+  locks, peer stream owners `nb:peer:owner:*` and close requests, device tool pub/sub,
+  MCP OAuth / connector / PKCE sign-ins in Redis, rate limits, Postgres advisory locks for
+  background jobs, ephemeral clean-up across pods, Signal pub/sub); requirements (Postgres,
+  Redis 6.0+, not Redis Cluster, Management 5.6.648+); `management.json`
+  `StoreConfig`/`RedisConfig`; `NB_DISABLE_L1_CACHE`, `NB_DISABLE_PEER_BROADCASTS`,
+  `NB_SYNC_*`; chart `replicas` and the `extraEnv` list replacement trap; Signal
+  `redis.password` / `NZ_SIGNAL_REDIS_URL`; grace period (20 s drain), CPU requests without
+  limits, HPA and autoscaler behaviour; no session affinity; ingress sizing from the
+  2,000-client test; how to check it; behaviour when a pod or Redis fails; the cost of
+  running without L1; the log lines.
+- `02` §16: high availability answer rewritten (single host for VM paths; Management and
+  Signal can run several replicas on Kubernetes; gateway, reverse proxy, Zitadel and relay
+  stay at one). `02` §13: Redis 6.0 minimum, measured registration and memory figures, no
+  CPU limit on Management, `NB_PPROF_ADDR`. Other Kubernetes via the module's
+  `openshift = false`.
+- `53`: replicas are an explicit change (§1), management resources without a CPU limit
+  (§6.7), Terraform `management_resources`, `tls_existing_secret`, `openshift` (§7), new
+  pitfalls rows for replicas and ingress restarts (§10).
+- `00`, `27`, `46`: MCP, connector and Claude Desktop sign-ins are kept in Redis; a restart
+  or another replica no longer loses them and session affinity is not needed. `46`: the
+  connector sign-in falls back to the dashboard address (5.6.647).
+- `06`: **Service safety** rewritten — `netzilo down` signs out and keeps the device;
+  `netzilo logout` (alias `deregister`, new) frees it and the server deletes the peer
+  (owner's token only); service stop/restart, `debug for` and Ctrl-C keep identity;
+  uninstall deregisters; `<config>.token.dat` per configuration; "this device is
+  registered to another user" and the automatic new-key start-over; tray **Log out**; a new
+  Connect replaces a pending sign-in. Older-client behaviour kept for reference.
+- `05`, `07`, `12`, `13`, `17`, `24`, `26`, `36`, `37`, `39`, `40`, `41`, `47`: the same
+  identity change everywhere a stop, restart, upgrade, uninstall or `mod.disconnect` was
+  described as a logout; the Linux one-liner (checksum, uninstall frees the device);
+  Workplace **Disconnect** / **Log out** in the apps and the Enterprise Browser; session
+  ended by the IdP; deregister log lines.
+- `30`, `20`, `11`, `09`, `34`: access events v2 — `policy.evaluation`,
+  `peer.tunnel.established/failed/disconnected` with their meta, 30-second host access
+  windows merged into access flows (`flow-<n>`, PostgreSQL only) while SIEM still gets one
+  event per window; diagnosis queries use them. `34` regenerated (176 activities).
+- `24`, `13`, `03`: registrations written in batches (up to 256 per account, one-off keys
+  and usage limits exact), `registration abandoned`, lock-wait WARN lines visible at
+  `info`, write-behind and Redis lock errors, Redis down = writes wait, logins no longer
+  take a sync slot, NOOP by answer fingerprint, `pprof` capture. `13` §5.5 corrected (lock
+  waits are not trace-only).
+- `04`, `25`: JWT group sync applied about 0.5 s after sign-in in one save per account;
+  invites need the Zitadel configuration (`the Zitadel IdP must be configured to send user
+  invites`).
+- `09`, `25`, `27`, `33`: personal access tokens that never expire (`expirable: false`,
+  **This token expires**); expired-token `user.failedlogin` events; the AI Gateway renews
+  its service token itself (`service-pat.json`), with its log lines and troubleshooting
+  rows. `33` regenerated from the OpenAPI description.
+- `09`: `/peers-stream` ends after the list and sends `X-Accel-Buffering: no` (5.6.647).
+- `23`: 5.6.648 clients build the peers' DNS zone from the peers their policies reach.
+- `24`: ephemeral peers are kept while any instance holds their stream.
+- `26`: profile **Priority** (5.6.641, previously undocumented).
+
 ## 4.21.0 — 2026-11-26
 
 The client as a published container image: rootless routing peers and exit nodes in

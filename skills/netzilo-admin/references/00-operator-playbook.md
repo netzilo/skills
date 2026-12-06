@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 33918
+chars: 33936
 sections:
 - id: '1'
   title: Rules of engagement
@@ -26,7 +26,7 @@ sections:
   chars: 5104
 - id: '6'
   title: Known product gaps to warn about proactively
-  chars: 4934
+  chars: 4952
 - id: '7'
   title: Closing a task
   chars: 329
@@ -417,11 +417,12 @@ It is a tool you may use; it is never evidence about the customer's environment.
   those rows show as unknown activity on the Activity page. Upgrade the clients; the
   current codes are `ai.blocked/redacted/redirected/detected`, verdicts only (clean calls
   are in AI sessions; the server drops `ai.allowed` and `semantic.event` from older hosts).
-- **MCP sign-in flows live in one management process** (10 minutes in memory): a
-  self-hosted server with several management replicas needs session affinity, or a user's
-  OAuth sign-in to an MCP server can fail with "the sign-in expired or was not started
-  here" (`46` §4). The same holds for sign-ins at the gateway — MCP connectors and Claude
-  Desktop's device sign-in — and a management restart drops them mid-flight (`46` §6).
+- **MCP and gateway sign-in flows are kept in Redis** (MCP-server OAuth 10 minutes,
+  Claude Desktop device sign-ins 10 minutes, codes 5 minutes, desktop PKCE hand-over
+  5 minutes): every shipped install has Redis, so a management restart does not drop them
+  and several management replicas need **no session affinity** (`02` §21). "The sign-in
+  expired or was not started here" now means more than 10 minutes, or a server without
+  Redis (`46` §4).
 - **Claude Desktop organization sign-in works only with the `<gateway>/anthropic`
   endpoint**; `/v1` and `/openai` are token-only (`27` §6, `47` §2).
 - **Limits are per user per gateway** — there is no team pool, two gateways count

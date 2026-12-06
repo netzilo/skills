@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 91106
+chars: 104777
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -46,7 +46,7 @@ sections:
   chars: 2828
 - id: '13'
   title: Capacity and sizing
-  chars: 910
+  chars: 2014
 - id: '14'
   title: Decommission
   chars: 566
@@ -55,7 +55,7 @@ sections:
   chars: 884
 - id: '16'
   title: Answers to the architecture questions customers ask
-  chars: 2320
+  chars: 2958
 - id: '17'
   title: Migrating the database engine
   chars: 1191
@@ -67,7 +67,10 @@ sections:
   chars: 663
 - id: '20'
   title: AI data retention
-  chars: 2481
+  chars: 2487
+- id: '21'
+  title: Several Management and Signal replicas (multi-pod)
+  chars: 11923
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -1458,6 +1461,19 @@ the relay by its public address; if relayed peers cannot pass traffic, add
 | CPU / RAM | 2 vCPU / 4 GB | 2 vCPU / 8 GB (`t3.large`, `Standard_D2s_v5`) |
 | Disk | 40 GB (the AWS and Azure templates create a 30 GB root disk) | 40 GB SSD + monitor `/var/lib/docker` |
 | Peers | "up to a few hundred" on the base size | scale to 4 vCPU / 16 GB (`t3.xlarge`, `Standard_D4s_v5`) beyond that |
+| Redis | 6.0 | Management needs Redis **6.0 or later** (`SET … KEEPTTL`); it no longer uses 6.2-only commands, so Azure Cache for Redis 6.0 works. The compose installs run `redis:latest` |
+
+Measured on Kubernetes (2026-12-06, Management 5.6.648, one pod, L1 on): new devices
+registered at roughly 850–900 per second locally and a burst of 500 real clients all
+registered within 41 s; 2,000 connected real clients in one account kept management
+memory near 0.6 GiB. Registrations arriving together are written in batches (up to 256
+per account per write), so a morning burst no longer queues each registration behind the
+previous one. **Do not set a CPU limit on Management**: under a 2-CPU limit every login of
+an account queued behind the throttled pod while the node's other cores were idle (the
+Terraform module and the charts now set requests of 2 CPU / 2 GiB, a memory limit of
+8 GiB and no CPU limit). For profiling, `NB_PPROF_ADDR=127.0.0.1:6060` serves Go profiles
+at `/debug/pprof/` on that address (unset: nothing listens; log `pprof on <addr>`); keep
+it on loopback and remove it afterwards.
 
 Check disk: `df -h / && sudo du -sh /var/lib/docker/volumes/*netzilo_* /var/lib/docker/containers`.
 Postgres and container logs are the growth drivers.
@@ -1506,21 +1522,28 @@ consent.
 
 ## 16. Answers to the architecture questions customers ask
 
-**There is no high availability for the server.** Every VM delivery path builds a single
-host running one database, one identity provider instance with one master key, and one
-relay. On OpenShift each Netzilo component is one pod (Management and Signal keep each
-device's session in the pod that serves it, so they must not be scaled out); OpenShift
-restarts a failed pod and Postgres can have replicas (`53-openshift-install.md` §1).
-There is no supported multi-replica or load-balanced configuration of the server itself.
-Resilience comes from backup and restore to a new host, not from live failover. Say this
-directly: the question is asked in most enterprise reviews and a vague answer invites a
-follow-up. Routing-peer high availability is a different feature and is well supported.
+**High availability depends on the delivery path.** Every VM delivery path (on-premises
+installer, AWS image, Azure image) builds a single host running one database, one identity
+provider instance with one master key, one Redis and one relay; there, resilience comes
+from backup and restore to a new host, not from live failover. On Kubernetes (OpenShift),
+**Management and Signal can run as several replicas behind a load balancer** from
+Management 5.6.643 (use 5.6.648 or later): peer streams, sign-in flows, support commands
+and the account cache are shared through Redis, background jobs run once through Postgres
+locks, and a replica can die or restart without devices losing their place (§21). The
+shipped charts and the Terraform module still deploy **one replica** of each; more is an
+explicit configuration (§21.3). Zitadel, the clientless gateway, the reverse proxy and the
+relay stay single-replica (their sessions live in memory). Postgres can have replicas
+(`53-openshift-install.md` §6.4). Say this directly: the question is asked in most
+enterprise reviews and a vague answer invites a follow-up. Routing-peer high availability
+is a different feature and is well supported.
 
 **Red Hat OpenShift is a deployment target; other Kubernetes distributions are not.** The
 shipped paths are the on-premises installer, the AWS image, the Azure image and, on
 OpenShift, the Netzilo Helm charts Netzilo gives the customer (`53-openshift-install.md`).
-There is no public chart repository: the charts come as a directory. Clients run in any
-Kubernetes.
+There is no public chart repository: the charts come as a directory. The Terraform module
+also has an `openshift = false` mode for other Kubernetes (numeric pod users instead of
+OpenShift's SCC; Netzilo's own scale tests ran on DigitalOcean Kubernetes with it), but
+OpenShift remains the documented target. Clients run in any Kubernetes.
 
 **Relay bandwidth is not capped.** The relay ships without per-session or per-user
 bandwidth limits, so throughput is bounded only by the host's network and processor.
@@ -1621,3 +1644,151 @@ server upgraded by hand (image digests edited in `/opt/netzilo/run/docker-compos
 §12) does **not** get it and keeps all AI data; check with `docker compose ps` and escalate
 (`12-escalation-package.md`) if it is missing.
 
+
+---
+
+## 21. Several Management and Signal replicas (multi-pod)
+
+Management 5.6.643 and later can run as several identical replicas on one Postgres and one
+Redis behind a load balancer; **use 5.6.648 or later**, which reads accounts for syncs
+without the account lock and opens a reconnecting device's update channel before reading
+its account, so a late disconnect on another pod can no longer mark it offline. Signal runs
+as several replicas through Redis pub/sub. Devices need no change: any client version
+works, and nothing pins a device to a pod. This applies to Kubernetes deployments
+(OpenShift, `53`); the single-host installs have one of everything (§16).
+
+### 21.1 What the replicas share
+
+| State | Where | Effect |
+|---|---|---|
+| Accounts | Postgres (truth) + Redis entry `nb:account:{id}` with version `nb:accountver:{id}` (5 min TTL), optional per-pod cache (L1) | every pod reads the same account; a pod re-decodes the entry only when its version changed, never using a copy older than 30 s |
+| Writes to an account | Redis lock `lock:rmw:{account}` (queued locally first), `lock:account:{id}` for saves, `lock:global:accounts` for account creation; locks expire 15 s after a holder dies | one writer per account across the cluster; a write committed on pod A is never undone by pod B |
+| Cluster write count | `nb:account:gen:{id}`, raised after every database write | a reload is cached only if no write happened while it read |
+| Which pod holds a device's stream | `nb:peer:owner:{peerID}` (TTL 90 s, refreshed every 30 s); close requests on pub/sub `nb:peer:close`, also kept 120 s in `nb:peer:closing:{id}` | a deleted or expired device is disconnected by whichever pod holds it; an old stream ending late does not tear down the device's new stream on another pod; "connected" in the dashboard counts every pod |
+| Device tools (support commands) | pub/sub `nb:device:command` / `nb:device:reply` | a command reaches the pod holding the device and the answer comes back |
+| MCP OAuth (Netzilo as authorization server) | `nb:mcpoauth:*` (pending sign-ins 10 min, codes 5 min) | authorize, consent, code exchange and device-code polls may each land on a different pod |
+| MCP connector sign-ins | `nb:mcpflow:{state}` (10 min) | the provider's callback may land on any pod |
+| Desktop PKCE hand-over | `nb:pkce:{session}` (5 min) | the client's poll may land on any pod |
+| Per-IP rate limits (MCP OAuth registration 20 / 10 min, device and user-code 30 / 10 min) | `nb:ratelimit:<name>:<ip>` | counted across pods; counted per pod while Redis fails |
+| Background jobs (hourly stats, IdP event sync, events search and correlation backfills, events index maintenance, AI activity, AI refresh) | Postgres advisory locks | run on one pod per round; the others log `job <name>: another management instance is running it, skipping` |
+| Ephemeral clean-up | asks every pod which devices are connected | never deletes a device connected anywhere; while Redis gives no answer, nothing is deleted |
+| Signal messages | Redis pub/sub `netzilo:signal:<peer key>` | two devices on different signal pods reach each other |
+
+### 21.2 Requirements
+
+- Postgres store (`NETBIRD_STORE_ENGINE_POSTGRES_DSN`), not SQLite.
+- One Redis **6.0 or later** reachable from every Management and Signal pod: standalone
+  or primary/replica, **not Redis Cluster** (Signal needs one keyspace for pub/sub).
+  Management will not start if Redis does not answer (`redis connection failed`).
+- Management 5.6.648 or later on every pod. During a rolling update from a release before
+  5.6.643 the old pods do not write account versions; the new pods see their writes only
+  after 30 s.
+
+### 21.3 Configuration
+
+**Management, `management.json`** (the charts render it from `files/management.json` /
+`files/management-onprem.json`):
+
+```json
+"StoreConfig": { "Engine": "redis" },
+"RedisConfig": { "Addr": "redis:6379", "Password": "<password>", "DB": 0, "EnableTLS": false }
+```
+
+`EnableTLS: true` uses TLS 1.2 or later (Azure Cache for Redis serves only TLS, on 6380).
+The `redis` engine can be set only in the file: `NETZILO_STORE_ENGINE` accepts `sqlite` or
+`postgres`. On OpenShift the module fills `onprem.redisAddr`, `onprem.redisTLS` and
+`config.redisPassword` from its `redis` settings (`53` §6.5).
+
+**Management, environment** (every pod the same):
+
+| Variable | Set to | Why |
+|---|---|---|
+| `NB_DISABLE_L1_CACHE` | `true` when there is more than one replica | the per-pod cache (1 GB, 5-minute window) is not invalidated by other pods' writes, so reads on another pod can lag up to 5 minutes; writes stay correct either way. Without it each pod reuses its decoded copy while the Redis version holds (at most 30 s). Startup then logs `L1 local cache DISABLED - all reads will use Redis L2 cache`. One replica: leave it unset (L1 on is cheaper) |
+| `NB_DISABLE_PEER_BROADCASTS` | `true` (the default when unset; the chart sets it) | devices pull changes through their periodic sync; a broadcast would reach only streams on the pod that made the change |
+| `NB_SYNC_MAX_CONCURRENT` / `NB_SYNC_JITTER_MS` | chart: `100` / `1000` (code default 60 / 0) | per pod; logins are not counted (since 5.6.648) |
+
+**Helm charts.** `net-management` and `net-signal` have a `replicas` value (default `1`).
+Helm replaces lists whole: an `extraEnv` given in another values file **replaces** the
+chart's list (`NB_USE_SELECTIVE_QUERIES`, `NB_USE_REQUEST_BUFFERING=false`,
+`NB_DISABLE_PEER_BROADCASTS`, `NB_SYNC_*`, …), so repeat the full list and add
+`NB_DISABLE_L1_CACHE`. `net-signal` builds `NZ_SIGNAL_REDIS_URL`
+(`rediss://:<password>@<address>`) from `redis.address`, `redis.tls` and `redis.password`;
+rendering **fails** with `net-signal: more than one replica needs redis.password` when
+`replicas` > 1 and no password is set. Outside the chart, Signal takes `--redis-url` or
+`NZ_SIGNAL_REDIS_URL` (`redis://[:password@]host:port[/db]`, `rediss://` for TLS; empty =
+one instance). The OpenShift overlay pins `replicas: 1` and the Terraform module has **no
+replicas input**: raising it there is a module change, coordinated with Netzilo.
+
+**Pods.** Give `terminationGracePeriodSeconds` at least 30: a stopping Management refuses
+new requests (gRPC `Unavailable`, HTTP 503 `the server is stopping`), lets in-flight ones
+finish for up to 20 s, applies queued JWT group syncs, then flushes its write queue.
+Requests without a CPU limit (`management_resources` default: requests 2 CPU / 2 GiB,
+memory limit 8 GiB). A HorizontalPodAutoscaler scales on usage **relative to requests**, and
+the cluster autoscaler adds nodes only for pods whose requests do not fit: requests far
+below real use mean pods crowd one node and no node is ever added. Postgres (CloudNativePG)
+needs requests too, or a busy node starves it.
+
+### 21.4 Load balancer and ingress
+
+- **No session affinity** for Management or Signal: every request and unary gRPC call may
+  go to any pod; a Sync stream stays on the pod it opened on until it ends.
+- Long-lived gRPC streams: no stream idle timeout (the chart's ingress sets
+  `proxy-read-timeout`/`proxy-send-timeout` 86400).
+- The ingress carries all signal traffic too. In a 2,000-client test (1,500 new devices
+  with ~200 team peers each) signal exchanges peaked near 1,270 requests per second through
+  one ingress-nginx pod, whose 1-second liveness probe then failed and Kubernetes
+  restarted it: dashboard and API went down with it. Run at least two ingress controller
+  replicas with resource requests and a liveness timeout of several seconds.
+
+### 21.5 Checking a multi-replica deployment
+
+```bash
+# every management pod: store, cache mode and shared streams
+kubectl logs deploy/net-management --all-containers --prefix | grep -E 'RedisStore initialized|L1 local cache|peer streams are shared'
+#   RedisStore initialized: redis=<addr>, L1=<enabled (1GB)|disabled>, flush=100ms
+#   peer streams are shared with other management instances (instance <id>)
+# every signal pod
+kubectl logs deploy/net-signal --prefix | grep 'delivering messages between signal instances through redis'
+# connected devices as the cluster sees them (one key per connected device)
+redis-cli --scan --pattern 'nb:peer:owner:*' | wc -l
+```
+
+Functional check: delete a test device in the dashboard while it is connected (the API
+call lands on any pod); it must disconnect within seconds whichever pod holds it.
+
+### 21.6 Behaviour when something fails
+
+| Event | Behaviour |
+|---|---|
+| A Management pod is killed | its devices reconnect to other pods within seconds; the dashboard may show them connected for up to 90 s (owner record TTL). A write it held a lock for blocks that account's writers for up to 15 s |
+| Rolling restart | each pod drains for up to 20 s; devices move to the remaining pods |
+| Redis unreachable | **writes wait** until Redis is back (admin changes and registrations stall; ERROR `waiting for Redis to take the cluster lock …` on the first attempt and every 30th); reads fall back to Postgres; ephemeral clean-up deletes nothing; a pod cannot start |
+| Redis loses its data (`FLUSHALL`, restart without persistence) | rebuilt from Postgres; nothing is lost |
+| Signal's Redis unreachable | each signal pod serves only its own devices (ERROR `signal: redis at … is not reachable …, retrying every …`), back with `…is reachable again` |
+| Rolling update with L1 left on | another pod may serve an account up to 5 minutes old; writes remain correct |
+
+### 21.7 Cost of running without L1
+
+Without L1 each read checks the account's version in Redis and decodes the entry when it
+changed. That is cheap for one account at rest (a 5,000-peer read fell from 102 ms to
+1.7 ms with the decoded-copy reuse) but costs CPU on busy accounts: an autoscaled test with
+L1 off reached 8 pods using about 7.7 cores at about 1,300 connected peers, where one pod
+with L1 served 2,000 connected clients of one account. Add replicas for availability, and
+expect more total CPU than a single pod with L1.
+
+### 21.8 Log lines specific to several replicas
+
+| Line | Level | Meaning |
+|---|---|---|
+| `peer streams are shared with other management instances (instance <id>)` | INFO | cluster stream tracking is on (start-up) |
+| `failed to record the stream of peer <id>` / `failed to release the stream of peer <id>` / `failed to refresh N peer stream(s)` | WARN | Redis did not take the owner record; a device may show the wrong connected state until the next refresh |
+| `failed to read peer streams, taking N peer(s) for connected` | WARN | Redis did not answer; nothing is treated as offline |
+| `closing the stream of peer <id>: its close request was missed` | INFO | a close request published while this pod was busy was caught on the next refresh |
+| `support command <id> for peer <id> not queued: the device is not reading its updates` | WARN | the device's stream on its pod is stuck; the device tool fails |
+| `failed to pass support command result <id> to the other instances` | WARN | the answer could not be published; the caller times out |
+| `mcp oauth: shared sign-in store: …` | ERROR | Redis refused an MCP sign-in record; the user sees `the sign-in could not be recorded; try again` |
+| `job <name>: another management instance is running it, skipping` | INFO | normal on every pod but one |
+| `distributed lock <key> was lost while held` | ERROR | a holder stalled past the 15-second lock lifetime (CPU starvation, Redis outage) |
+| `still waiting for the cluster lock <key>: …` | WARN | an account's writer has waited over 60 s for another pod's writer |
+| `gRPC streams still ending after 20s` / `stopping with N request(s) still being served` | WARN | the pod stopped before everything drained; raise the grace period |
+| `write-behind: account <id> still has N queued saves after …; serving this read from the database without caching it` | WARN | a reload found unflushed saves of that account; benign unless constant |

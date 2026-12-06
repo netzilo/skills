@@ -7,23 +7,23 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 33621
+chars: 34834
 sections:
 - id: '0'
   title: The server and an admin token come first
   chars: 1903
 - id: '1'
   title: Authentication
-  chars: 2640
+  chars: 2708
 - id: '2'
   title: Endpoint catalogue
   chars: 10167
 - id: '3'
   title: Field reference (request bodies)
-  chars: 7414
+  chars: 8035
 - id: '4'
   title: Recipes
-  chars: 3832
+  chars: 4356
 - id: '5'
   title: Client-side automation
   chars: 709
@@ -84,7 +84,7 @@ agent. Ask for a token rather than a password or SSO credentials.
 
 | Header | Token type | How to get |
 |---|---|---|
-| `Authorization: Token nzl_…` | Personal Access Token (PAT), 40 chars, prefix `nzl_` | Dashboard → Team → your user (or an **Agent** = service user) → **Access Tokens → Create Access Token** (name, 1–365 days). Shown once. |
+| `Authorization: Token nzl_…` | Personal Access Token (PAT), 40 chars, prefix `nzl_` | Dashboard → Team → your user (or an **Agent** = service user) → **Access Tokens → Create Access Token** (name, 1–365 days, or **This token expires** off for one that never expires, 5.6.645+). Shown once. |
 | `Authorization: Bearer <JWT>` | OIDC access token from the identity provider | what the dashboard uses; useful for scripts that already log in via OIDC |
 
 A PAT sent as `Bearer nzl_…` is accepted too. Errors: `token invalid`,
@@ -190,7 +190,7 @@ nz /support/openapi.yml | yq '.paths["/api/reports"].post.requestBody'     # liv
 
 **User** create: `{email, name, role:"owner|admin|user", auto_groups:[ids], is_service_user, password?, password_change_required?}`. Update: `{role, auto_groups, is_blocked, update_peer_groups}`. Read fields: `id, email, name, role, status (active|disabled|invited), last_login, auto_groups, is_current, is_service_user, is_blocked, issued, permissions.dashboard_view`.
 
-**PAT**: `POST /users/{id}/tokens {name, expires_in (days 1–365), scope: "" | "mcp"}` → `{plain_token, personal_access_token{id,name,expiration_date,created_by,created_at,last_used}}`. `scope: "mcp"` restricts the token to identifying its user to AI gateways (§1); omit it for automation.
+**PAT**: `POST /users/{id}/tokens {name, expires_in (days 1–365), expirable (default true), scope: "" | "mcp"}` → `{plain_token, personal_access_token{id,name,expirable,expiration_date,created_by,created_at,last_used}}`. `expirable: false` (5.6.645+) makes a token that never expires: `expires_in` is then ignored and `expiration_date` is the zero date; the `personal.access.token.create` event carries `expires`. Prefer an expiring token and rotate it; keep never-expiring ones for service users whose loss would stop a service (an AI Gateway's service token, `27` §2), and revoke them when the service is retired. `scope: "mcp"` restricts the token to identifying its user to AI gateways (§1); omit it for automation. An expired PAT is refused, and management records `user.failedlogin` with `error_type: expired_token`, `token_name`, `expires_at` and the refused `request`, at most once a minute per token.
 
 **Peer** update: `{name, ssh_enabled, login_expiration_enabled, inactivity_expiration_enabled, approval_required}`. Read: `id, name, ip, connection_ip, connected, last_seen, os, kernel_version, version, ui_version, groups[], ssh_enabled, user_id, hostname, dns_label, login_expiration_enabled, login_expired, last_login, approval_required, country_code, city_name, serial_number, geoname_id, meta.netzilo_meta{device_id, domain_name, is_firewall_enabled, is_disk_encryption_enabled, is_av_enabled, is_av_updated, is_screen_locked, is_os_updated, is_virtual_device, is_being_debugged, is_netzilo_container, is_netzilo_browser}`.
 
@@ -274,7 +274,9 @@ jq -Rn '{peer_ids:[inputs]}' stale.txt | nz /peers/bulk-delete -X POST -d @-
 
 ### 4.5 Audit who accessed what
 ```bash
-nz "/events/paginated?limit=500&code=peer.access.blocked&date_from=$(date -u -d '-7 days' +%FT%TZ)" | jq '.events[] | {timestamp, user:.initiator_email, target:.target_id, meta}'
+nz "/events/paginated?limit=500&code=peer.access.blocked&code=policy.evaluation&code=peer.tunnel.established&code=peer.access.target&date_from=$(date -u -d '-7 days' +%FT%TZ)" | jq '.events[] | {timestamp, user:.initiator_email, code:.activity_code, target:.target_id, meta}'
+# current clients: policy.evaluation (not_applied[] = blocked by posture), peer.tunnel.* per tunnel,
+# peer.access.target rows with id flow-<n> are merged 30-second host access windows (30 §1)
 ```
 
 ### 4.6 Rotate an automation token
@@ -285,8 +287,11 @@ nz /users/$SVC/tokens | jq '.[] | {id,name,expiration_date,last_used}'   # then 
 ```
 
 ### 4.7 Live peer status stream
-`GET /peers-stream` (SSE): first `data:` line is the full peer array; subsequent lines are
-comma-separated peer IDs that just connected.
+`GET /peers-stream` (`text/event-stream`): one `data:` line with the full peer array, its
+`connected` flags read across every management instance, then the response ends
+(5.6.647+; it used to stay open about 10 s for a second round). It sends
+`X-Accel-Buffering: no`, so an nginx in front passes it through unbuffered. Poll it, or
+use `GET /peers`, for status over time.
 
 ---
 

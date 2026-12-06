@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 35225
+chars: 36339
 sections:
 - id: '0'
   title: The Workplace at a glance
-  chars: 1752
+  chars: 1827
 - id: '1'
   title: What the user sees
   chars: 1991
@@ -38,7 +38,7 @@ sections:
   chars: 3097
 - id: '9'
   title: 'Where the Workplace runs: dashboard, desktop app, extension'
-  chars: 7699
+  chars: 8738
 ---
 # Admin Skill — The Workplace: AI Workspace, Agentic Access, applications and devices
 
@@ -73,7 +73,8 @@ Three parts, no header:
   granted, see above), **Dashboard** (owners and admins whose role does not block the
   dashboard view, permission `dashboard_view`), and at the bottom **AI
   Assistant** (`42`, `25` permissions) and the user menu (Profile Settings, **Display
-  Status**, sign out).
+  Status**, **Disconnect** where the Workplace runs on a device of its own, **Log out**;
+  §9.1).
 - **The section**: Applications (§8) or AI Workspace (§7). The last one used is remembered
   (`workplaceSection`); a link with `#gateways`, `?connect=<slug>`, `?mcp_connected` or
   `?mcp_error` opens the AI Workspace and, for `connect`, that server's dialog.
@@ -445,6 +446,18 @@ Differences by host:
   panel reads its built-in client.
 - **Desktop app:** the Devices panel skips the ownership check of §9.3: the app signs the
   Workplace in with its own client's sign-in, so it is the same user on the same server.
+- **Disconnect and Log out** (user menu; desktop app, mobile apps and Enterprise Browser,
+  5.6.645+). **Disconnect** takes the device's tunnel down and signs the user out; the
+  device stays registered, so the next sign-in is the same device (as `netzilo down`).
+  **Log out** frees the device: the user is signed out, the server deletes the device
+  (only the owner's own token can, `24` §1), the saved workplaces and the page's storage
+  are cleared, and the host shows its signed-out picker; the next sign-in registers the
+  device for whoever signs in. When the server did not delete the device (offline, an older
+  server, or not the owner's token) the Workplace reports it and nothing is reset. In the
+  dashboard and a regular extension **Log out** ends only the web session and there is no
+  **Disconnect**. In the Enterprise Browser opened on the dashboard's `/workplace`, the
+  page detects the browser and **Disconnect** disconnects its built-in client ("The browser
+  did not disconnect. Try again." when it does not answer).
 
 ### 9.2 The workplace picker (desktop app and extension page, signed out)
 

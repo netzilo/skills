@@ -31,7 +31,25 @@ HISTORY_ONLY = {"rule.add", "rule.update", "rule.delete", "group.issuer.update"}
 NOTES = {
     "user.failedlogin": "meta `error_type` = `expired`, `revoked`, `over_used` or "
     "`key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`; "
-    "`13-log-interpretation.md` §4.8",
+    "`13-log-interpretation.md` §4.8. `expired_token`: an expired personal access token, "
+    "with `token_name`, `expires_at` and `request`, at most once a minute per token",
+    "policy.evaluation": "a peer's policy evaluation whose outcome changed (access events "
+    "v2): `applied[]`, `not_applied[]` with the failing posture check; "
+    "`30-activity-reports-and-integrations.md` §1",
+    "peer.tunnel.established": "a tunnel to another peer came up (access events v2): "
+    "`remote_peer`, `connection`, candidates, `setup_ms`",
+    "peer.tunnel.failed": "attempts to another peer failed (access events v2): `reason` "
+    "`ice_failed`, `timeout`, `peer_offline`, `signal_unavailable`",
+    "peer.tunnel.disconnected": "a tunnel that was up ended (access events v2): `reason`, "
+    "`duration_s`",
+    "peer.access.granted": "older clients; current clients report `policy.evaluation` and "
+    "`peer.tunnel.*` instead",
+    "peer.access.blocked": "older clients; current clients report a failed posture check in "
+    "`policy.evaluation` `not_applied[]`",
+    "peer.access.target": "host access; from current clients one row per merged access flow "
+    "(id `flow-<n>`, 30-second windows; `30` §1)",
+    "user.peer.delete": "also a device freeing itself (`netzilo logout`/`deregister`, Log "
+    "out, uninstall): initiator is the device's user",
     "aidr.graph": "a device's behaviour data on its way to the graph, never stored as an "
     "entry; shown as \"Session snapshot\" only for a browser tab session's first behaviour "
     "(and on older device rows), with a session id that opens its graph",

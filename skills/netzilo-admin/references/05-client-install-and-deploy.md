@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 30602
+chars: 31445
 sections:
 - id: '0'
   title: Facts you need before touching a device
@@ -22,16 +22,16 @@ sections:
   chars: 2032
 - id: '4'
   title: Linux
-  chars: 2365
+  chars: 2845
 - id: '5'
   title: Mobile
   chars: 283
 - id: '6'
   title: Containers and Kubernetes
-  chars: 5462
+  chars: 5575
 - id: '7'
   title: Upgrading clients
-  chars: 1615
+  chars: 1865
 - id: '8'
   title: Fleet deployment patterns
   chars: 2574
@@ -246,14 +246,17 @@ remove via Keychain Access if desired. Remove the PATH line from `~/.zshrc`.
 curl -fsSL https://pkg.netzilo.com/download/linux/install_netzilo_linux.sh | sh
 ```
 
-What it does (read from the published script): if service `Netzilo` is active it runs
-`netzilo down` and `netzilo service uninstall`; removes `/opt/netzilo` and
-`/usr/bin/netzilo`; downloads `https://pkg.netzilo.com/download/linux/netzilo` into
-`/opt/netzilo`, copies to `/usr/bin/netzilo`, `chmod +x`; `sudo netzilo service install`;
-`systemctl start Netzilo`; `systemctl enable Netzilo`. It needs `sudo` and `wget`. It
-prints an example `netzilo up --management-url https://srv.netzilo.com --setup-key …`.
-Running it again is the upgrade path (it re-downloads the current binary; `netzilo down`
-in the script logs the peer out — see §7).
+What it does (read from the published script; x86_64 and systemd only, no arguments, no
+environment variables): downloads `https://pkg.netzilo.com/download/linux/netzilo` into
+`/opt/netzilo` and checks it against the published `netzilo.sha256` (a mismatch stops with
+`the downloaded client does not match its published checksum`); if `/usr/bin/netzilo`
+exists it runs that installed client's `service stop` and `service uninstall`; installs the
+new binary to `/usr/bin/netzilo`; `netzilo service install` (writes and enables the
+systemd unit) and `netzilo service start`. It needs `sudo` (unless run as root), `wget`,
+`sha256sum` and systemd. It ends with `Connect this device with: sudo netzilo up
+--setup-key <key>`. Running it again is the upgrade path, but the `service uninstall` of
+the installed client frees the device (a 5.6.645+ client deregisters it, an older one logs
+it out and resets its key), so the device must enrol again — see §7.
 
 **Manual (air-gapped or arm64 unavailable):**
 
@@ -278,7 +281,10 @@ on another device: `06` §2). Prefer setup keys for servers.
 bakes flags into the unit; or set `NZ_*` env vars in the unit's environment
 (`systemctl edit Netzilo`; `NB_*` names are still read, `06` §1).
 
-**Uninstall:** `sudo netzilo down; sudo netzilo service uninstall; sudo rm -f /usr/bin/netzilo; sudo rm -rf /opt/netzilo /etc/netzilo /var/log/netzilo`.
+**Uninstall:** `sudo netzilo service uninstall; sudo rm -f /usr/bin/netzilo; sudo rm -rf /opt/netzilo /etc/netzilo /var/log/netzilo`
+(on clients 5.6.645 and later `service uninstall` deregisters the device, so the server
+removes the peer; on older clients run `sudo netzilo down` first and delete the peer in
+the dashboard).
 The CA anchor `netzilo-mitm-ca.crt` stays under `/usr/local/share/ca-certificates/` (or
 `/etc/pki/ca-trust/source/anchors/`); remove it and run `update-ca-certificates`
 (`update-ca-trust extract` on RHEL) for a full clean-up, and remove the
@@ -335,10 +341,12 @@ state at different paths.
   `NZ_MANAGEMENT_URL` (on Netzilo Cloud `https://srv.netzilo.com`), `NZ_LOG_LEVEL`, and so on.
   `NZ_` needs an image built on 2026-11-26 or later; an older image reads only `NB_`, which
   every version still accepts: an older image given only `NZ_SETUP_KEY` never enrolls.
-- **Identity.** The volume holds `config.json`, whose WireGuard key is the peer. The images
-  set `NZ_KEEP_IDENTITY_ON_STOP=true`: stopping or restarting the container neither logs the
-  peer out nor resets its configuration, so a restarted, recreated or upgraded container
-  with the same volume is the same peer and the setup key is not used again. Without the
+- **Identity.** The volume holds `config.json`, whose WireGuard key is the peer. Stopping
+  or restarting the container neither logs the peer out nor resets its configuration (since
+  5.6.645 a stop never does; older images got this from `NZ_KEEP_IDENTITY_ON_STOP=true`,
+  which the images still set and current clients no longer read), so a restarted,
+  recreated or upgraded container with the same volume is the same peer and the setup key
+  is not used again. Without the
   volume every new container enrolls as a new peer; for short-lived containers use an
   **ephemeral** setup key (peers removed 10 minutes after going offline).
 - **Rootless routing peer or exit node.** The client's userspace forwarder accepts the
@@ -397,7 +405,7 @@ the policy to the routing group, the route enabled, masquerade on for the kernel
 |---|---|---|
 | Windows | run the new installer in any form (the MSI for managed devices, `nz_installer_64.exe /S`, or `netzilo_setup.exe`) | in-place upgrade, no "already installed" prompt: services and drivers are stopped, old files set aside, config and enrollment kept — **unless** the file is tenant-named or you pass a `CONFIGFILE` containing `apiurl`, which replace the device's identity (`48` §8, §10.3). If a running driver cannot be replaced, `HKLM\System\CurrentControlSet\Control\NetziloPendingReboot` is set and the next install says "Please reboot computer and try again." — reboot, then run it again (`40-windows-hosts.md` §2) |
 | macOS | install the new pkg | postinstall re-installs the service; enrollment kept |
-| Linux | re-run the one-liner, or replace `/usr/bin/netzilo` and `sudo netzilo service restart` | **the one-liner runs `netzilo down` which logs the peer out and regenerates keys** — SSO devices must log in again; setup-key devices must re-run `netzilo up --setup-key` (a new peer entry may appear; delete the old one). Replacing the binary manually + `service restart` preserves enrollment |
+| Linux | replace `/usr/bin/netzilo` and `sudo netzilo service restart` (keeps the device), or re-run the one-liner (re-enrols) | **the one-liner runs the installed client's `service uninstall`**, which frees the device: a 5.6.645+ client deregisters it (the server deletes the peer), an older one logs it out and resets its key (the old peer stays; delete it). Either way run `netzilo up --setup-key` again, or the person signs in again on an SSO device. Replacing the binary and restarting keeps enrolment on a 5.6.645+ client (a restart only disconnects); a client older than 5.6.645 logs out on that restart too (`06` **Service safety**) |
 
 Version check: `netzilo version`; the desktop app's tray menu shows **Version → GUI** and
 **Service** and, when an update exists, **Download latest version**. The dashboard flags peers older than the latest release

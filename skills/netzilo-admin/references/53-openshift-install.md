@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 50417
+chars: 52370
 sections:
 - id: '1'
   title: What gets deployed
-  chars: 2639
+  chars: 3161
 - id: '2'
   title: What you need before starting
   chars: 3272
@@ -25,10 +25,10 @@ sections:
   chars: 4769
 - id: '6'
   title: Install with Helm
-  chars: 23184
+  chars: 23214
 - id: '7'
   title: Install with the Terraform module
-  chars: 2410
+  chars: 3142
 - id: '8'
   title: Verify — every gate must pass
   chars: 2933
@@ -37,7 +37,7 @@ sections:
   chars: 1302
 - id: '10'
   title: Pitfalls and remedies
-  chars: 5472
+  chars: 6141
 - id: '11'
   title: Reporting template
   chars: 609
@@ -86,12 +86,18 @@ Each Netzilo chart directory holds `values.yaml` (Netzilo's own cloud settings) 
 overlay first and the install's own values file second; without the overlay the pods are
 refused by OpenShift (§10).
 
-**One replica of each Netzilo component.** Management, Signal, Zitadel, the gateway, the
-reverse proxy and the relay each run as a single pod. Management and Signal keep each
-connected device's session in the pod that serves it, so a second replica breaks
-devices that land on different pods. Do not raise `replicas`, do not add a
-HorizontalPodAutoscaler. Resilience comes from OpenShift restarting the pod, a Postgres
-with replicas (§6.4 `instances`) and backups (§9.3).
+**One replica of each Netzilo component by default.** The charts, the OpenShift overlay
+and the Terraform module deploy Management, Signal, Zitadel, the gateway, the reverse
+proxy and the relay as one pod each. **Management (5.6.648 or later) and Signal can run
+as several replicas**: they share device streams, sign-ins and the account cache through
+the Redis of §6.5 and need no session affinity. That is an explicit change, not a value to
+raise on its own: `NB_DISABLE_L1_CACHE=true` in Management's full `extraEnv` list,
+`redis.password` for Signal (the chart refuses more than one Signal replica without it),
+a termination grace period of at least 30 s, and the ingress sized for it; the Terraform
+module has no replicas input (`02-server-operations.md` §21). Zitadel, the gateway, the
+reverse proxy and the relay keep sessions in memory and stay at one replica. Resilience
+otherwise comes from OpenShift restarting the pod, a Postgres with replicas (§6.4
+`instances`) and backups (§9.3).
 
 **Not included:** monitoring (use OpenShift's own), Netzilo's documentation site, the AI
 Gateway (`27-ai-gateway.md`).
@@ -623,7 +629,7 @@ helm upgrade --install net-support-worker "$CHARTS/net-support-worker" -n "$NS" 
 
 cat > "$W/management.yaml" <<EOF
 image: $(nz net-management)
-resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "2", memory: 4Gi } }
+resources: { requests: { cpu: "2", memory: 2Gi }, limits: { memory: 8Gi } }   # no CPU limit: a limit throttles logins
 config:
   turnPassword: "$TURN_PASSWORD"
   dataStoreEncryptionKey: "$DATASTORE_KEY"
@@ -799,6 +805,9 @@ terraform output node_ports                    # NodePort mode: what the externa
 | `netzilo_charts_dir`, `upstream_charts_dir` | the two chart directories (§2.1); set both, so nothing is downloaded |
 | `image_registry`, `image_pull_secret_file`, `netzilo_version`, `image_overrides` | §4; `terraform output -raw image_mirror_list` prints every source/target pair |
 | `msp_key`, `pkg_base_url`, `l3_url`, `storage_class`, `namespace` | as in §6 |
+| `management_resources` | Management's Kubernetes resources; default requests 2 CPU / 2 GiB, memory limit 8 GiB and **no CPU limit** (a 2-CPU limit throttled the server and queued every login of an account behind it, with the node's other cores idle). A cluster whose quota demands a CPU limit sets one here |
+| `tls_existing_secret` | a `kubernetes.io/tls` secret in the namespace, kept by cert-manager or the like, for `domain` and `turn_domain`, used instead of `tls_cert_file`/`tls_key_file` |
+| `openshift` | `true` (default): OpenShift's SCC assigns pod users. `false` for other Kubernetes (AKS, EKS, DigitalOcean, k3s): the images that run as root or name their user get a numeric one, Redis runs as 999 owning its volume |
 
 The state is a Secret in the cluster's `default` namespace (`tfstate-default-netzilo-onprem`)
 and holds every generated secret: protect it like `secrets.env`. A second `terraform plan`
@@ -904,7 +913,8 @@ are destructive: get an explicit "yes" first.
 | TURN over UDP hangs behind an external load balancer; TCP works | the UDP virtual server does not return the relay's answers | pass responses back (§5.1) |
 | Terraform: every `plan` wants to change `annotations` on the namespaces | an older module without `ignore_changes`; applying it strips OpenShift's `openshift.io/sa.scc.*` annotations and breaks pod admission | update the module; never apply that change |
 | Terraform: a local chart's change is not deployed | Helm only re-renders a local chart when its version or values change | bump the chart's `version` |
-| Second replica of Management or Signal: devices on different pods cannot connect to each other | sessions are kept per pod | one replica (§1) |
+| Second replica of Management or Signal: devices on different pods cannot connect to each other, a deleted device stays connected, or the dashboard shows changes minutes late | Management older than 5.6.643; Signal without Redis (`redis.password` unset); or Management with L1 on (`NB_DISABLE_L1_CACHE` missing, often because a custom `extraEnv` replaced the chart's list) | upgrade to 5.6.648+, configure as `02-server-operations.md` §21, or go back to one replica (§1) |
+| Ingress controller restarting under load; dashboard and API go down while devices reconnect | one ingress-nginx pod carries all management and signal traffic and its liveness probe (1 s timeout) fails under a reconnect burst | two or more controller replicas with resource requests and a liveness timeout of several seconds (`02` §21.4) |
 | Dashboard console: `WebSocket connection to 'ws://localhost:41336/ws' failed`; `/nb-auth` answers `404` in the ingress log | normal: the dashboard looks for a local client, and the sign-in callback is handled in the browser | nothing |
 | Management warns `TrustedPeers are configured to default value` and `TrustedHTTPProxies and TrustedHTTPProxiesCount both are configured` | the same settings as every self-hosted install | nothing |
 

@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 43736
+chars: 44744
 sections:
 - id: '1'
   title: Model
-  chars: 5216
+  chars: 6175
 - id: '2'
   title: Enterprise Workspace — reference
   chars: 5456
@@ -44,7 +44,7 @@ sections:
   chars: 2932
 - id: '9'
   title: Troubleshooting the Workspace
-  chars: 10397
+  chars: 10446
 ---
 # Admin Skill — Profiles (Enterprise Workspace, Enterprise Browser, Disposable Browser, Browser Extension)
 
@@ -72,6 +72,19 @@ Profile**. Profile fields: **Groups** (required), **OS** (Windows, Darwin, Linux
 default Windows), components, **Enable Profile**, Name, Description. A device gets a
 profile when it is in one of the groups and runs one of the OSs. Posture checks can gate
 the workspace and each domain setting (All/Any evaluation).
+
+**Priority** (5.6.641+; API `priority`, 0–9999): "When profiles that apply to the same user
+or device set the same thing differently, the one with the lower number applies. Profiles
+of equal priority apply in the order they were created." A new profile without one gets
+100, every profile from before priorities exists reads as 100, and an update that names
+none keeps the profile's. The server resolves it per device: for a setting only one
+profile can decide (a domain setting's match, the Enterprise Browser key, an extension
+control, wipe, the proxy setting) the highest-priority profile that sets it wins; settings
+that always added up across profiles still do. Give a narrow group's profile a lower
+number to make it beat a broad one (for example a stricter profile for one team over the
+company-wide profile). During a rolling upgrade a
+management instance older than 5.6.641 resets priorities it saves to 100: finish the
+upgrade before setting them.
 
 Table: Name (enabled dot), Active toggle, OS icons, Groups, Components icons, Delete.
 
@@ -484,8 +497,8 @@ Browser is missing, will not open, has no network, looks wrong, or closed by its
   checks below.
 - **Restart with care.** A failed workspace creation is **not** retried by `mod.refresh`
   while the profile is unchanged; a profile edit by the admin or a client service restart
-  is what retries it. A service restart logs the device out
-  (`06-client-cli-reference.md`, `36-device-tools.md`) — get the user's consent and
+  is what retries it. A service restart interrupts the device (on clients before 5.6.645
+  it also logs it out; `06-client-cli-reference.md`, `36-device-tools.md`) — get the user's consent and
   choose a moment when nothing is in flight. **Reset** destroys the workspace's data;
   never do it without the user (and, for an encrypted workspace, the admin) agreeing.
 

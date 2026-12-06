@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 117188
+chars: 118023
 sections:
 - id: get-api-accounts
   title: '`GET /api/accounts`'
@@ -392,13 +392,13 @@ sections:
   chars: 348
 - id: post-api-profiles
   title: '`POST /api/profiles`'
-  chars: 723
+  chars: 1033
 - id: post-api-profiles-pac
   title: '`POST /api/profiles/pac`'
   chars: 637
 - id: put-api-profiles-profileid
   title: '`PUT /api/profiles/{profileId}`'
-  chars: 814
+  chars: 1124
 - id: delete-api-profiles-profileid
   title: '`DELETE /api/profiles/{profileId}`'
   chars: 302
@@ -629,7 +629,7 @@ sections:
   chars: 330
 - id: post-api-users-userid-tokens
   title: '`POST /api/users/{userId}/tokens`'
-  chars: 631
+  chars: 846
 - id: get-api-users-userid-tokens-tokenid
   title: '`GET /api/users/{userId}/tokens/{tokenId}`'
   chars: 397
@@ -642,7 +642,7 @@ sections:
 ---
 # API request schemas
 
-Generated from Netzilo Server's OpenAPI description on 2026-11-25 by `scripts/gen-api-schemas.py`.
+Generated from Netzilo Server's OpenAPI description on 2026-12-06 by `scripts/gen-api-schemas.py`.
 
 **Read the schema before any write.** Every `POST`/`PUT`/`PATCH`/`DELETE` below lists the
 required fields; a body missing one is rejected with 422. The live, version-exact copy is
@@ -2277,6 +2277,7 @@ Request body (JSON):
 - `os` (array of string, **required**)
 - `enabled` (boolean, **required**)
 - `groups` (array of string, **required**)
+- `priority` (integer, optional): Decides between profiles a user or device receives that set the same thing differently, lower first; profiles of equal priority go by creation, the older first. 0 to 9999; a new profile that names none gets 100, and an update that names none keeps the profile's. — e.g. `100`
 - `components` (object, **required**)
   - `netzilo_workspace` (?, optional)
   - `disposable_browser` (string, optional)
@@ -2311,6 +2312,7 @@ Request body (JSON):
 - `os` (array of string, **required**)
 - `enabled` (boolean, **required**)
 - `groups` (array of string, **required**)
+- `priority` (integer, optional): Decides between profiles a user or device receives that set the same thing differently, lower first; profiles of equal priority go by creation, the older first. 0 to 9999; a new profile that names none gets 100, and an update that names none keeps the profile's. — e.g. `100`
 - `components` (object, **required**)
   - `netzilo_workspace` (?, optional)
   - `disposable_browser` (string, optional)
@@ -3140,7 +3142,8 @@ Parameters:
 
 Request body (JSON):
 - `name` (string, **required**): Name of the token — e.g. `My first token`
-- `expires_in` (integer, **required**): Expiration in days — e.g. `30`
+- `expires_in` (integer, optional): Expiration in days. Required unless expirable is false. — e.g. `30`
+- `expirable` (boolean, optional): Indicates whether the token has an expiration date. Defaults to true. When false, expires_in is ignored and the token never expires. — e.g. `True`
 - `scope` (string ( | mcp), optional): What the token may do. Empty is everything the user may do; "mcp" only identifies the user to AI gateways.
 
 Responses: `200` The token in plain text, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error

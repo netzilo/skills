@@ -6,23 +6,23 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 23143
+chars: 27667
 sections:
 - id: '1'
   title: Global flags (all commands)
   chars: 1580
 - id: '2'
   title: Commands
-  chars: 10984
+  chars: 14190
 - id: '3'
   title: Environment variables beyond flags
-  chars: 3205
+  chars: 3231
 - id: '4'
   title: Files and state
-  chars: 2642
+  chars: 2713
 - id: '5'
   title: Desktop app (`netzilo-ui`)
-  chars: 2761
+  chars: 3325
 ---
 # Netzilo Client — CLI and Configuration Reference
 
@@ -45,13 +45,22 @@ client skips the Windows components that only the service identity may start (th
 network filter and session features) and falls back to netstack mode.
 `references/40-windows-hosts.md` has the Windows detail.
 
-**Service safety.** `netzilo down`, `netzilo service stop`, `netzilo service restart`,
-`netzilo service uninstall`, `netzilo debug for`, and replacing the binary followed by a
-restart all perform a full client shutdown that **logs the device out and resets its
-keys**. A setup-key device then needs `netzilo up --setup-key <KEY>` again; an SSO device
-needs an interactive sign-in by the person at the device. A remote session to the device
-over Netzilo ends with it. To re-sync prefer `netzilo refresh` (device tool
-`mod.refresh`), and plan re-enrolment before any remote stop or restart.
+**Service safety (clients 5.6.645 and later, 2026-12-05).** Stopping keeps the device:
+`netzilo service stop`, `netzilo service restart`, `netzilo debug for`, replacing the binary
+and restarting, and Ctrl-C on a foreground `up` disconnect only — the WireGuard key, the
+configuration and the session stay, and the next start is the same peer. `netzilo down`
+disconnects **and signs the user out** (the device stays registered; an SSO device needs
+the person to sign in again, a setup-key device reconnects with `up`). Only
+`netzilo logout` (alias `deregister`) and `netzilo service uninstall` free the device: the
+server deletes the peer and the local key is replaced. A remote session to the device over
+Netzilo still ends with any stop. To re-sync prefer `netzilo refresh` (device tool
+`mod.refresh`).
+
+**Older clients (before 5.6.645)**: `down`, `service stop`, `service restart`,
+`service uninstall`, `debug for` and replacing the binary followed by a restart all ran a
+full shutdown that **logged the device out and reset its keys**: a setup-key device then
+needed `netzilo up --setup-key <KEY>` again and an SSO device an interactive sign-in by the
+person at the device. Plan re-enrolment before any remote stop or restart of such a client.
 
 ---
 
@@ -84,7 +93,7 @@ prefixes `NB_` and `WT_` are still read; `NZ_` wins. `NZ_` needs a client built 
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--foreground-mode`, `-F` | false | run the engine in this process (no daemon); Ctrl-C logs out and resets keys |
+| `--foreground-mode`, `-F` | false | run the engine in this process (no daemon); Ctrl-C disconnects and keeps the identity (5.6.645+; older clients logged out and reset keys, unless `NZ_KEEP_IDENTITY_ON_STOP` was set, which is no longer read) |
 | `--userspace-mode`, `-U` | false | userspace TCP/IP stack (netstack); no TUN device, reachable only through the local SOCKS5 proxy (`11-connectivity-diagnosis.md` §8) |
 | `--interface-name` | `wt0` (macOS `utun100`) | WireGuard interface; macOS must be `utunN` |
 | `--wireguard-port` | `51820` | local WireGuard UDP port |
@@ -118,21 +127,59 @@ machine's `localhost` (`04-identity-and-sso.md` §10), so a sign-in link opened 
 delivers nothing. It needs the server's device-code flow; without one it fails with
 `no device authorization flow information available` (`04-identity-and-sso.md` §5.1).
 Flags given to `up` are persisted into `config.json` by the daemon and survive a reboot,
-but a logout (any of the operations under **Service safety** above) rewrites the file
-with only the management and admin URLs, so pass them again at the next `up`. Settings
-that must survive a logout go into the service arguments at `service install` (the
-global flags in §1).
+but freeing the device (`netzilo logout`/`deregister`, `service uninstall`, and on older
+clients any operation under **Service safety** above) rewrites the file with only the
+management and admin URLs, so pass them again at the next `up`. Settings that must survive
+that go into the service arguments at `service install` (the global flags in §1).
+
+A configuration other than the default keeps its session tokens in
+`<config-basename>.token.dat` beside it, so several `--config` instances on one machine do
+not share a sign-in.
+
+**`this device is registered to another user`**: the server refuses a sign-in by a user
+other than the one who owns the peer (`FailedPrecondition`, message
+`this device is registered to another user; deregister it to sign in as a different user`;
+older servers answered `invalid user` / `can't login with this credentials`). A foreground
+`up` prints `this device is registered to another user: run "netzilo deregister --config
+<path>" to sign in as a different user` and stops retrying. A JWT or PAT sign-in through the
+service starts over by itself: the client makes a new WireGuard key and registers a new
+peer for the user signing in (log: `this device is registered to another user: it starts
+over (a new key) for the user signing in`); the other user's peer stays on the server
+untouched until an admin removes it.
 
 ### `netzilo login` — authenticate without connecting
 Same auth options as `up` (`--setup-key`, `--pat`, `--management-url`, `--device-code`). With
 `--log-file console` it runs without the daemon and writes the config directly.
 
-### `netzilo down` — disconnect **and log out**
-Tears down the tunnel, restores DNS/routes/firewall, calls management `Logout`, opens
-the logout URL, deletes `token.dat` and **resets the local WireGuard keys** (config
-keeps only the URLs). The next `up` re-registers the peer (SSO devices must log in again;
-setup-key devices need the key again). There is no way to stop the client without
-logging out: `service stop` and `service restart` run this same shutdown.
+### `netzilo down` — disconnect and sign out (the device stays registered)
+"Disconnects and signs the user out, as the tray's Disconnect does. The device stays
+registered: the next "netzilo up" is the same device." Tears down the tunnel, restores
+DNS/routes/firewall, calls management `Logout` (the peer's login is marked expired when
+login expiration is on, and the access token is revoked) and deletes `token.dat`. The
+WireGuard key and `config.json` are kept. It works when the client is not up and offline
+(the CLI waits 7 s for the daemon; the daemon gives the server call 15 s). On clients before 5.6.645 `down` also **reset the
+WireGuard keys** and the next `up` registered a new peer.
+
+### `netzilo logout` (alias `deregister`) — free the device for anyone to sign in
+"Log out and free this device so anyone can sign in on it" (clients 5.6.645 and later).
+It signs out like `down`, then the server **deletes the peer** and the client resets its
+configuration (management and admin URLs kept, new key); it also forgets the desktop app's
+saved workplaces for the user running it, and opens or prints the logout URL. Output:
+
+- `Logged out. This device was deregistered: the next sign-in registers it for whoever
+  signs in.` — the server deleted the peer (event `user.peer.delete`).
+- `Logged out. This device was reset, but its Netzilo server did not deregister it (not
+  reached, or an older server): an administrator may remove the old device there.` — it
+  works offline; the old peer stays until an admin deletes it (`24` §2).
+
+Only the peer's **owner** can free it: the server deletes a user's peer only for a valid
+token of that same user (a JWT, or an unscoped, unexpired PAT of that account; the stored
+PAT from `deploy-user` is used when no browser session exists); a setup-key peer (no user)
+can be freed by its own device. Otherwise nothing changes on the peer and management logs
+`peer <id> not deregistered: the request carries no valid token of its user`. A peer
+already gone counts as deregistered. `--config <file>` frees that configuration's
+foreground client instead (stop it first; without the file: `no configuration at <path>:
+nothing to deregister`). Timeout 30 s.
 
 ### `netzilo status`
 
@@ -186,11 +233,13 @@ IP, TCP 44338. Interactive shell only (no scp/port-forward).
 `Netzilo`, Windows SCM `Netzilo`), adds the Windows firewall rule `Netzilo Client`, and
 generates/trusts the `Netzilo Edge CA`. Any global flag passed to `install` is baked into
 the service arguments (e.g. `--log-level debug`, `--config`, `--management-url`,
-`--log-file`). `stop` (and therefore `restart`, and an OS-initiated service stop) runs the
-same shutdown as `netzilo down` and logs the device out; see **Service safety** above.
-`uninstall` also runs that shutdown, and removes the macOS system extension, stale DNS
-state, force-installed browser extensions, and the `NODE_EXTRA_CA_CERTS` environment entry
-(the CA itself stays trusted).
+`--log-file`). `stop` (and therefore `restart`, and an OS-initiated service stop) only
+disconnects on clients 5.6.645 and later: identity and session stay (older clients ran
+the full logout; see **Service safety** above). `uninstall` **frees the device** like
+`netzilo logout` (the server deletes the peer; with the daemon down it frees the
+configuration file directly), forgets the saved workplaces, and removes the macOS system
+extension, stale DNS state, force-installed browser extensions, and the
+`NODE_EXTRA_CA_CERTS` environment entry (the CA itself stays trusted).
 
 ### `netzilo debug`
 - `netzilo debug bundle [-A]` → zip path (e.g. `/tmp/netzilo-debug-*/netzilo.debug.*.zip`,
@@ -202,8 +251,9 @@ state, force-installed browser extensions, and the `NODE_EXTRA_CA_CERTS` environ
 - `netzilo debug log level <panic|fatal|error|warn|info|debug|trace>` — runtime only;
   reverts at daemon restart.
 - `netzilo debug for <duration>` (e.g. `5m`) — down → trace → up → wait → down → bundle,
-  then restores the previous log level. Its `down` steps are real logouts, so the device
-  ends signed out; on a remote device raise the level with `netzilo debug log level`
+  then restores the previous log level. On clients 5.6.645 and later its down steps only
+  disconnect (the device stays signed in); on older clients they were real logouts and
+  the device ended signed out — there, raise the level with `netzilo debug log level`
   (`mod.loglevel`) and bundle instead.
 Tray: **Support → Collect Data** / **Open Logs Folder**.
 
@@ -263,8 +313,8 @@ needed.
 
 **Where service environment variables live.** Variables in the shell that runs
 `netzilo up` reach a foreground client only; the daemon reads its own service environment,
-and every change to it takes effect at the next service start, which logs the device out
-(**Service safety**). Linux: a systemd drop-in, `sudo systemctl edit Netzilo` →
+and every change to it takes effect at the next service start (which on clients before
+5.6.645 logs the device out, **Service safety**). Linux: a systemd drop-in, `sudo systemctl edit Netzilo` →
 `[Service]` / `Environment=NB_FORCE_WS=1`. macOS: an `EnvironmentVariables` dictionary in
 `/Library/LaunchDaemons/Netzilo.plist`. Windows: the service's `Environment` value at
 `HKLM\SYSTEM\CurrentControlSet\Services\Netzilo\Environment`, type `REG_MULTI_SZ`, one
@@ -281,7 +331,7 @@ reach the SYSTEM service until a reboot. Windows detail: `references/40-windows-
 |---|---|---|---|
 | Config | `/etc/netzilo/config.json` | same | `%PROGRAMDATA%\Netzilo\config.json` |
 | Log | `/var/log/netzilo/client.log` | same | `%PROGRAMDATA%\Netzilo\client.log`; panics in `service.log` |
-| SSO tokens | `/etc/netzilo/token.dat` (deleted on `down`) | same | `%PROGRAMDATA%\Netzilo\token.dat` |
+| SSO tokens | `/etc/netzilo/token.dat` (deleted on `down`, `logout`); another `--config`: `<config-basename>.token.dat` beside it | same | `%PROGRAMDATA%\Netzilo\token.dat` |
 | PAT store | `~/.config/netzilo/pat.dat` (or `$XDG_CONFIG_HOME`) | `~/Library/Application Support/Netzilo/pat.dat` | `%PROGRAMDATA%\Netzilo\pat.dat` |
 | TLS-inspection CA | `/etc/netzilo/netzilo-ca.pem`, `netzilo-ca-key.pem` | same | `%PROGRAMDATA%\Netzilo\netzilo-ca.pem` |
 | Skip-domain config | — | — | `%PROGRAMDATA%\Netzilo\container.json` (fetched from `pkg.netzilo.com/download/configs/container.json`) |
@@ -329,12 +379,18 @@ the Workplace, the same page as the dashboard's `/workplace`
   `--minimized` (the per-user install's autostart: `--nonadmin=true --minimized`).
 - **Tray menu** (a click on the icon), in order: the status line (**Connected** /
   **Disconnected**, not clickable), **Open...**, **Connect**, **Disconnect**, **Refresh**,
-  **Record Session** (Windows), **Workspaces → Terminate All / Reset Contents**
+  **Log out**, **Record Session** (Windows), **Workspaces → Terminate All / Reset Contents**
   (Windows), **Support → Collect Data / Open Logs Folder**, **Version → GUI: <v> /
   Service: <v> / Download latest version** (the last only when an update exists),
   **Quit**. **Connect** is enabled only while disconnected and signs in in the browser
   when the client needs it; **Disconnect** and **Refresh** only while connected. Tooltip
-  "Netzilo (Connected)" / "Netzilo (Disconnected)".
+  "Netzilo (Connected)" / "Netzilo (Disconnected)". **Disconnect** signs the user out and
+  keeps the device registered (as `netzilo down`); **Log out** frees the device (as
+  `netzilo logout`): the server deletes the peer, the saved workplaces are forgotten and
+  the window returns to the workplace picker, its page storage cleared. A new **Connect**
+  while a browser sign-in is still pending replaces it (the service logs
+  `a new login replaces the pending one`). A sign-in started from the app's main screen
+  keeps the browser on its result page; from the tray or the CLI it opens the Workplace.
 
 The tray of earlier versions also had **Admin Panel**, **Network Routes** and **Advanced
 → Allow SSH / Connect on Startup / Enable Quantum-Resistance / Server Settings** with a

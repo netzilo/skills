@@ -7,7 +7,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 70499
+chars: 76903
 sections:
 - id: '1'
   title: Method
@@ -20,10 +20,10 @@ sections:
   chars: 1677
 - id: '4'
   title: The client log
-  chars: 40098
+  chars: 41833
 - id: '5'
   title: The management log
-  chars: 20229
+  chars: 24898
 - id: '6'
   title: Correlating client and server
   chars: 1548
@@ -177,7 +177,7 @@ conflict or a second daemon instance.
 ```
 using Management URL https://<domain>:443
 new Admin Panel URL provided, updated to "https://<admin>:443"
-generated new Wireguard key / generated new SSH key                ← only on first login or after logout
+generated new Wireguard key / generated new SSH key                ← only on first login, after a deregister, or (clients before 5.6.645) after any logout
 using default Wireguard port 51820 / Sock5Port 41339 / WebServPort 41336 / interface utun100|wt0
 filling in interface blacklist with defaults: […]
 using default DNS route interval 1m0s
@@ -211,6 +211,15 @@ the traffic; `ice=…` shows candidate types (`host`, `srflx`, `relay`) on each 
 
 A logout or `netzilo down` shows `can't remove file …/token.dat: no such file or
 directory` when the device never logged in with SSO — harmless.
+
+Sign-out and device lines (clients 5.6.645 and later):
+
+| Line | Meaning |
+|---|---|
+| `the user's session ended: the client stops until the user signs in` | the identity provider refused to refresh the session (user disabled or IdP session revoked); the server ended the peer's login and the client waits in `NeedsLogin` |
+| `this device is registered to another user: it starts over (a new key) for the user signing in` | a different user signed in through the service; the client made a new key and registers a new peer for them. The old user's peer is left on the server |
+| `a new login replaces the pending one` | **Connect** was pressed again while a browser sign-in was still pending; the newer one wins |
+| `Logged out. This device was deregistered: …` / `Logged out. This device was reset, but its Netzilo server did not deregister it …` | result of `netzilo logout`/`deregister` (`06` §2) |
 
 ### 4.4 The network-change cycle (normal on laptops)
 
@@ -347,7 +356,7 @@ Peer lines are keyed by the **WireGuard public key** of the other peer (full, or
 | `WASM [<name>]: checksum mismatch (got …, want …) — skipping update` (WARN) | the downloaded bundle does not match its published checksum (truncated download, a proxy rewriting the file, or a half-published release); the client keeps the bundle it has. Recurring → look at what sits between the device and the download server |
 | `Filters applied: N` (INFO); at debug `Rules updated: N loaded, F failed, version=mgmt-sync-<unix>` | the **endpoint** filters and their guardrails delivered from management were loaded into the intake host. `Filters applied: 0` = no endpoint filter matches this device (`29` §5.1). `F failed` > 0 = a guardrail did not parse (next row). Gateway-type filters never reach a device: their absence here is not a fault (`29` §5.2) |
 | `Failed rules: [<rule ids>]` (WARN), often preceded by `[partition] rule <id>: parse error: …` | the guardrails named did not load on this device (bad YAML or an unsupported field); every other rule is active. Fix each one in the guardrail itself (`28` §7) — the device cannot repair them |
-| `Failed to load rules into the intake host: <reason>` / `Failed to apply filters, will retry on next sync` (ERRO) | the device did not accept the rule or filter update and keeps the previous set; the next sync retries. `netzilo refresh` (device tool `mod.refresh`), then read the log again (`29` §5.1); a service restart only with consent, it logs the device out |
+| `Failed to load rules into the intake host: <reason>` / `Failed to apply filters, will retry on next sync` (ERRO) | the device did not accept the rule or filter update and keeps the previous set; the next sync retries. `netzilo refresh` (device tool `mod.refresh`), then read the log again (`29` §5.1); a service restart only with consent (it interrupts the device, and on clients before 5.6.645 logs it out) |
 | `[intake] scanner skipped: …` / `[intake] semantic classifier skipped: …` | one stage of the evaluation pipeline failed for that request and was skipped; the pipeline is **fail-open**, so that stage blocked nothing. Occasional = cosmetic; constant → collect per `12` |
 | `[intake] framework-hook governance mode: WASM manager not needed` | the pipeline runs in hook/SDK mode for that caller; normal, not a fault |
 | `redaction SUPPRESSED on SigV4-signed request …` | a redact action was not applied to a request carrying an AWS SigV4 signature (a rewritten body would no longer match it); the request went on unmodified |
@@ -427,7 +436,8 @@ management log, on a line `got an unhandled error: <reason>` at the same second 
 | `invalid jwt token: token is invalid` | `PermissionDenied` | the token parsed but failed validation for another reason (malformed claims) | `04` §5.1; collect `12` if it persists for one identity provider |
 | `unable to fetch account with claims: <error>` | `Internal` (so: `login backoff cycle failed`) | the token was valid but no Netzilo account could be found or created for that user | check that the user exists in Team → Users (or that same-domain auto-join applies, `04` §1); the inner text names the reason |
 | `user does not belong to any of the allowed JWT groups` | `PermissionDenied` | Settings → Groups → *JWT allow group* is set and the user's token claim does not contain it | `25` §7 (fix the group in the identity provider, or clear the allow group) |
-| `invalid user` / `can't login with this credentials` | `PermissionDenied` | the SSO user who logged in is **not the owner of this peer** (the device was enrolled by another user) | log in as the owner, or delete the peer and re-enrol as the new user. The management log has a WARN `user mismatch when logging in peer <id>: peer user <a>, login user <b>` |
+| `this device is registered to another user; deregister it to sign in as a different user` (servers 5.6.645+; older servers: `invalid user` / `can't login with this credentials`, `PermissionDenied`) | `FailedPrecondition` | the user who signed in is **not the owner of this peer** (the device was enrolled by another user) | a 5.6.645+ client signing in through the service with SSO or a PAT starts over by itself (new key, new peer for the new user; log `this device is registered to another user: it starts over (a new key) for the user signing in`). A foreground client prints `run "netzilo deregister --config <path>"`. Older clients: log in as the owner, or delete the peer and re-enrol. The management log has a WARN `user mismatch when logging in peer <id>: peer user <a>, login user <b>` |
+| `registration abandoned: the client gave up while it waited` | `FailedPrecondition` | the client's request ended (timeout, cancelled) before the server wrote its registration; nothing was written | none; the client retries. Many at once = registration burst overloading the server (`03` §5) |
 | `client session authentication not configured` | `Unimplemented` | the dashboard tried to log this device in through the browser session, but the server has no client-session audience configured | self-hosted: `03` §3. Meanwhile `netzilo up` (SSO or setup key) works |
 | `no pkce authorization flow information available` / `no device authorization flow information available` | `NotFound` | the server has no interactive-login flow configured for this hostname. The client logs `server couldn't find pkce flow, contact admin: …` or `server couldn't find device flow, contact admin: …` (WARN) first | a server configuration problem (`03` §3, `04` §8); use a setup key until fixed |
 | `the management server, <url>, does not support SSO providers, please update your server or use Setup Keys to login` (client-side text, no `rpc error` prefix) | — | the server does not offer interactive login at all (very old or minimal server) | upgrade the server or enrol with a setup key |
@@ -473,6 +483,9 @@ overriding HttpConfig.AuthIssuer / AuthKeysLocation / DeviceAuthorizationFlow.* 
 enabled application metrics and exposing on http://<addr>
 using Redis store engine (cached)  |  using Postgres store engine  |  using SQLite store engine
 using Postgres as persistent backend for Redis cache                 ← only with the Redis engine
+L1 local cache enabled (1GB)  |  L1 local cache DISABLED - all reads will use Redis L2 cache   ← WARN when disabled: expected with several replicas (02 §21)
+RedisStore initialized: redis=<addr>, L1=<enabled (1GB)|disabled>, flush=100ms
+peer streams are shared with other management instances (instance <id>)   ← Redis engine; device streams tracked across instances
 GORM Config: …
 Database connection pool configured: MaxOpen=N, MaxIdle=N, MaxLifetime=…, MaxIdleTime=…
 database encryption on: key <id> wrapped by <provider> (<key>), N retired key(s) readable   ← only with database encryption on (52)
@@ -504,7 +517,7 @@ Rows marked **debug** appear only with `--log-level debug` (§5.5).
 
 | Line | Meaning |
 |---|---|
-| `NOOP: peer <key-prefix> (update meta only)` / `NOOP: peer <key-prefix>, serial N (unchanged)` — **debug** | a peer synced and nothing in its network map changed; the most common line on a quiet server at debug |
+| `NOOP: peer <key-prefix> (update meta only)` / `NOOP: peer <key-prefix>, serial N (unchanged)` / `NOOP: peer <peer-id>, its answer is unchanged at serial N` — **debug** | a peer synced and nothing in its network map changed; the most common line on a quiet server at debug |
 | `FILTER_DIAG: peer=<peer-id> account.Filters count=N` → `FILTER_DIAG:   [i] id=<filter-id> enabled=… groups=[…] OS=[…]` → `FILTER_DIAG:     group <group-id> name=<name> peers=[…] containsPeer=<true or false>` → `FILTER_DIAG: collectPeerFiltersFromAccount returned N filters for peer=…` — **debug** | the server explaining, per peer, which AI-security filters apply and why (group membership, OS). The direct answer to "why is the filter not applying" on a device (`29` §5.1): find the peer's block and look for `containsPeer=true`. Only **endpoint** filters are listed: gateway-type filters are never sent to endpoints, so a gateway filter missing from a peer's block is by design; for a gateway user the answer is `GET /api/edge/filters/effective?type=gateway&user=…` (`29` §5.2) |
 | `found matching tenant with subdomain='…', orgID='…'` / `GetPKCEAuthorizationFlow: new client - hostname='<host>', extracted subdomain=''` / `using root domain organization ID: <id>` — **debug** | login-flow tenant resolution; on single-domain servers the subdomain is always empty |
 | `hostname '<host>' doesn't match primary domain '<domain>', treating as no subdomain` — **debug** | a client used a different hostname than the dashboard domain; benign when the management and dashboard hostnames differ by design |
@@ -519,7 +532,21 @@ Rows marked **debug** appear only with `--log-level debug` (§5.5).
 |---|---|
 | `failed logging in peer <key>: <reason>` (WARN, `peerID` set) | every refused login, with the reason from §4.8. By far the most common reason is `no peer auth method provided, please use a setup key or interactive SSO login`: a device presented a key the server does not know. At volume (hundreds per hour) it is background noise from stale or uninstalled clients. **The same key repeating** = one device that needs `netzilo up` with a setup key or SSO |
 | `failed checkIFPeerNeedsLoginWithoutLock <key>: peer login has expired, please log in once more` (ERRO) | an SSO peer past its login expiration tried to reconnect. **Expected**, one per attempt per expired peer, until the user logs in again; not a fault, despite the level |
-| `user mismatch when logging in peer <id>: peer user <a>, login user <b>` (WARN) | a different user than the peer's owner logged in on that device; the client receives `invalid user` or `can't login with this credentials` (§4.8) |
+| `user mismatch when logging in peer <id>: peer user <a>, login user <b>` (WARN) | a different user than the peer's owner logged in on that device; the client receives `this device is registered to another user; …` (older servers: `invalid user` / `can't login with this credentials`) (§4.8) |
+| `peer <id> deregistered by <user>` (INFO) / `peer <id> not deregistered: the request carries no valid token of its user` (WARN) | a device ran `netzilo logout`/`deregister`, **Log out** or uninstall; the server deleted the peer, or refused because the request did not carry the owner's token (nothing changed). `deregistered peer <id>: …` (WARN) = the IdP token revocation after a deregister failed; the peer is gone anyway |
+| `write lock acquisition took <N>ms for account <id>` / `read lock acquisition took <N>ms for account <id>` (WARN, over 100 ms) | writers of one account queued behind each other (registration bursts, admin writes, flushes). Occasional hundreds of ms is normal under load; **sustained seconds** mean the account's writes are the bottleneck — check CPU (a CPU limit throttles it, `02` §13) and what is writing |
+| `still waiting for the cluster lock <key>: …` (WARN) / `waiting for Redis to take the cluster lock <key>: …` (ERRO) | a writer has waited over 60 s for the account's writer on another instance / **Redis is unreachable**: every write waits until it is back (admin changes and registrations stall) |
+| `failed to acquire distributed lock <key>` (ERRO) / `failed to renew distributed lock <key>` (WARN) / `distributed lock <key> was lost while held` (ERRO) | Redis lock trouble: a save gave up after 5 s, or a holder stalled past the 15-second lock lifetime (CPU starvation, Redis outage) |
+| `registration of peer <key> abandoned: its client gave up while it waited` (WARN) | the client's request ended before its registration was written; nothing was written. Many = registration burst overload |
+| `writing N registrations of account <id> together failed, writing them one by one: …` (WARN) | a batched registration write failed (for example one bad entry); each is retried alone, so only the bad one fails. `registered N peers of account <id> in one write` is the **debug** success line |
+| `failed to flush <op> (account=<id>, retry=N): …` (ERRO) / `operation <op> failed after 3 retries, DROPPING` (ERRO) / `failed to re-queue operation <op> (queue full)` (ERRO) | the write-behind queue could not write to Postgres; after 3 retries the write is dropped: look at Postgres health and connections at once. `write-behind: dropped superseded retry …` (INFO) is benign |
+| `write-behind: account <id> still has N queued saves after …; serving this read from the database without caching it` (WARN) / `write-behind: waited … for queued saves …` (INFO) | a reload found that account's saves not yet in Postgres; benign unless constant |
+| `status flush: could not write account <id> to redis, keeping its patches pending: …` (WARN, at most once a minute) | the status cache flush did not get the account's lock within 1 s; it retries |
+| `cache: account <id> entry moved backwards (serial a -> b)` / `failed to count a write of account <id>, dropping its cache entry` (WARN) | cache protection: an older copy was refused, or Redis did not count a write and the entry was dropped (rebuilt from Postgres) |
+| `jwt group sync: account <id> not read: …` / `jwt group sync: account <id> not saved (N user(s)): …` (ERRO) | IdP group changes from sign-ins could not be applied; they come back at the users' next sign-in (`25` §4) |
+| `job <name>: another management instance is running it, skipping` (INFO) / `job <name>: job lock: …` (WARN) | background job single-flight through Postgres; normal with several instances (`02` §21) |
+| `gRPC streams still ending after 20s` / `stopping with N request(s) still being served` (WARN) | a stop did not drain within 20 s; give the container a longer stop grace period |
+| `peer <id> of account <id> was changed in place after it was published: its cached JSON is stale` (ERRO) | only with `NB_VERIFY_ENTRY_ENCODING=true`: a code defect in the cache encoding; report it (`12`) |
 | `token signed with a key the IdP does not publish: …` (WARN) | a login token whose signing key is unknown at the configured key location; the client receives `invalid jwt token: … unable to find appropriate key` (§4.8). Points at the server's identity configuration, or at a token from another identity provider |
 | `got an unhandled error: <reason>` (ERRO) | the reason behind a client-side `code = Internal desc = failed handling request` (§4.8); the only place the real text appears |
 | `got a handler error: <message>` (ERRO for a `5xx` answer, **debug** for `4xx`) | the reason behind an API error response. At `info` you therefore see **only server-side failures**; refusals such as `401` `no valid authentication provided` / `token invalid`, `403` for an insufficient role, `404` for an unknown object or tenant, `409`/`412` validation refusals are **not logged** at that level — a customer's "the API returns an error" is not answered by the log unless debug is on. `412` with `Geo location database is not initialized` = geo database missing (see start-up WARN) |
@@ -547,9 +574,13 @@ the `NOOP:` and `FILTER_DIAG:` families and the tenant-resolution lines of §5.3
 `got a handler error: …` for every `4xx` API answer, `Error when validating JWT claims:
 …` for every rejected dashboard token, update-stream open/close per peer, initial-sync
 sizing with the map serial, which token path (JWT vs personal token) authenticated a
-request, and TURN credential refreshes per peer. Only `trace` adds the **per-request
-REST access log** and store lock hold durations — use it for "who called what" and for
-slow-sync/lock-contention questions. Debug output can carry tokens and keys: apply the
+request, TURN credential refreshes per peer, `NOOP: peer <id>, its answer is unchanged at
+serial N` (a periodic sync whose answer equals the last one sent is not resent),
+`registered N peers of account <id> in one write` and `jwt group sync: account <id>, N
+user(s) in one save`. Only `trace` adds the **per-request REST access log** and store
+lock hold durations — use it for "who called what". **Lock waits over 100 ms are WARN**
+(`write lock acquisition took …`, §5.4) and visible at `info`: start lock-contention
+questions there. Debug output can carry tokens and keys: apply the
 handling rule in §5.1 and return to `info` afterwards.
 
 ### 5.6 Signal server

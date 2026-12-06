@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 31976
+chars: 34082
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -28,7 +28,7 @@ sections:
   chars: 378
 - id: '5'
   title: Performance and load
-  chars: 1480
+  chars: 3586
 - id: '6'
   title: Disk full
   chars: 569
@@ -331,7 +331,11 @@ browser side in one step.
 | Symptom | Evidence | Fix |
 |---|---|---|
 | Dashboard slow, API timeouts | `docker stats`; management log `too many clients already` | lower `NETBIRD_DB_MAX_OPEN_CONNS`/`IDLE` (200/100 → 60/30) or raise Postgres `max_connections`; move to 4 vCPU/16 GB |
-| High CPU on management with many peers | `NB_SYNC_MAX_CONCURRENT=100` limits concurrent syncs | expected under mass reconnect; increase instance size |
+| High CPU on management with many peers | `NB_SYNC_MAX_CONCURRENT=100` limits concurrent syncs per instance (code default 60 when unset; `NB_SYNC_JITTER_MS` spreads them, installer 1000); start-up logs `Sync rate limiter enabled: max_concurrent=N, max_jitter=Nms`. Since 5.6.648 logins do not take a sync slot, so a busy account's syncs no longer hold logins until the client gives up | expected under mass reconnect; increase instance size |
+| Logins or new devices slow in a burst (morning start, mass reconnect), clients retrying | management WARN `write lock acquisition took <N>ms for account <id>` (over 100 ms; visible at `info`); `registration of peer <key> abandoned: its client gave up while it waited`; on Kubernetes the pod at its CPU limit (`kubectl top pod`, throttling) while the node has idle cores | upgrade to 5.6.648+ (registrations are written in batches, syncs read without the account lock, logins skip the sync limiter); **remove a CPU limit** on management (`02` §13); then look at what else writes that account at the time (admin automation, IdP group sync) |
+| All admin changes and new registrations hang; existing tunnels keep working | management ERRO `waiting for Redis to take the cluster lock …`; `docker compose ps` / `kubectl get pods` shows Redis down | writes wait for Redis by design (nothing is lost): bring Redis back (`docker compose up -d redis`); reads keep working from Postgres meanwhile |
+| Write errors, changes lost after a restart | ERRO `failed to flush … (account=…, retry=N)` then `operation … failed after 3 retries, DROPPING` | Postgres refused the writes (disk full §6, connections, credentials): fix Postgres at once; the dropped write must be redone by the admin |
+| Need a CPU or memory profile for an escalation | — | set `NB_PPROF_ADDR=127.0.0.1:6060` in management's environment and recreate it (log `pprof on 127.0.0.1:6060`); the image has no curl or wget, so fetch from a helper sharing its network: `docker run --rm --network container:management curlimages/curl -s 'http://127.0.0.1:6060/debug/pprof/profile?seconds=30' > cpu.pprof` (or `/debug/pprof/heap`); on Kubernetes `kubectl port-forward <pod> 6060` and fetch from `127.0.0.1:6060`. Remove the variable afterwards. Keep it on loopback |
 | Zitadel slow / 5xx under login storm | `ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS=20` | raise to 40 in `zitadel.env` (keep total under Postgres `max_connections`) |
 | Disk filling | `du -sh /var/lib/docker/containers/*` | container logs unbounded — configure Docker log rotation (`02-server-operations.md` §2.2); lower `ZITADEL_LOG_LEVEL` to `info` |
 | Postgres volume growing fast | `events` table (activity) grows with usage; `account_stats` pruned at 90 days automatically | archive/stream events to S3 (Integrations → Event Streaming) and prune with a DB maintenance window (coordinate with Netzilo before deleting rows) |

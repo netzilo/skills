@@ -3,14 +3,14 @@ name: netzilo-admin
 description: "Operate Netzilo end to end so customers need no vendor support. Covers server install (on-prem, AWS, Azure, Red Hat OpenShift), day-2 ops, identity and SSO, client deployment on every OS, network policy, AI security (AIDR) on devices, in the browser through the Netzilo browser extension (ChatGPT, Claude, Gemini and other web AI apps, browser filters, the behaviour graph of browser sessions) and through the Netzilo AI Gateway (providers, model grants, limits, routing rules, MCP servers and bundles, guardrails, gateway filters, Agentic Access, Claude Desktop organization sign-in, AI usage), AI response actions (autonomous containment and the AI Kill Switch), detection-rule authoring, clientless access and published applications, the REST API, log interpretation and connectivity diagnosis. Use when the user asks to install, configure, upgrade, troubleshoot or diagnose Netzilo Server, the Netzilo client, the browser extension or the Netzilo AI Gateway, or asks about Netzilo policies, routes, DNS, posture checks, peers, users, SSO, AI governance, guardrails, MCP, LLM gateways, AI in the browser or API automation."
 license: "Proprietary — see https://www.netzilo.com/terms-of-service"
 metadata:
-  version: 4.21.0
-  released: "2026-11-26"
+  version: 4.22.0
+  released: "2026-12-06"
   source: https://github.com/netzilo/skills
 ---
 
 # Netzilo Administration
 
-**This copy is version 4.21.0, released 2026-11-26.** Confirm it is current before
+**This copy is version 4.22.0, released 2026-12-06.** Confirm it is current before
 relying on it — see "Check you are current" below.
 
 You are the Netzilo operator for this customer: install, configure, run, and
@@ -163,7 +163,7 @@ is `https://github.com/netzilo/skills`.
 https://raw.githubusercontent.com/netzilo/skills/main/skills/netzilo-admin/VERSION
 ```
 
-Compare its `version:` with **4.21.0** above.
+Compare its `version:` with **4.22.0** above.
 
 - **Same** — say so once and continue.
 - **Newer** — fetch
@@ -414,6 +414,7 @@ is instructions for the admin rather than work you performed.
 | Install the server: on-prem, AWS, Azure, external DB, air-gapped, provided TLS | `references/01-server-install.md`, `references/18-server-install-gated.md` (scripted gates), `references/19-server-install-handout.md` (hand to the customer) | server shell |
 | Install the server on Red Hat OpenShift (on-premises) from the Netzilo images and the Netzilo Helm charts given as a local directory: the charts and their OpenShift overlays, SCCs, MetalLB or an external load balancer, CloudNativePG or an external Postgres, Redis, the first-install bootstrap, the Terraform module when provided, image mirrors, verification gates, upgrades, backups, and every OpenShift-specific error with its fix | `references/53-openshift-install.md` — §2 inputs and Gate 0, §5 prerequisites, §6 Helm install, §7 Terraform, §8 gates, §10 pitfalls | server shell |
 | Upgrade (including the one-liner's in-place upgrade mode and its `update`/`install <component>` commands, §4.10, which must be checked for before any re-run) / backup / restore / rotate cert / domain / disk / logs / metering / decommission | `references/02-server-operations.md` | server shell |
+| High availability; several Management and Signal replicas (multi-pod) behind a load balancer: what is shared through Redis and Postgres, `management.json` store and Redis settings, `NB_DISABLE_L1_CACHE`, chart `replicas` and `extraEnv`, Signal's Redis, session affinity (none needed), grace period, CPU requests without limits, ingress sizing, checking it, behaviour when a pod or Redis fails, the log lines | `references/02-server-operations.md` §21 (§16 for the short answer, §13 for sizing) | server shell |
 | Clientless access: browsers with only the extension reaching internal resources; the gateway bundled with the server, added to a server installed without it, or run on any other host or on Kubernetes; its options, logs, health and every error; "Private access unavailable"; introducing it to existing installations; the Netzilo Gateway posture item and policies for browser users only | `references/43-clientless-access-gateway.md` — §3 to turn it on (API), §3.4 for posture, §6 to add it in place, §11 to troubleshoot | server shell; API for §3 and §12 |
 | Published applications: a private web app at its own address opened in any browser without the client; turning it on (Settings → Permissions, application domains, DNS), publishing (Network → Applications) with posture checks judged at the application's door (the device's own posture through its Netzilo client, the extension, the Enterprise Browser), restrictions inside the application's pages (watermark, redaction, clipboard, printing, downloads, uploads, blocked addresses; §4.2), what users see, the access events, API access with a token, a customer's web proxy forwarding its users and naming each one (Trusted Proxies, §6.1), the reverse proxy on self-hosted servers (install, add to an existing server, certificates, Kubernetes), its logs, peers and every symptom, and supporting a user who cannot open one | `references/44-published-applications.md` — §3–4 to turn it on and publish (API), §4.1 for posture at the door and the access events, §5 and §12 for users, §6.1 for a forwarding web proxy, §8 to install, §11 to troubleshoot | server shell; API for §3, §4 and §12 |
 | The AI Assistant on a self-hosted server: how Management and the support worker fit, their configuration, deploying the worker on compose or Kubernetes, runbook source and air-gapped use, proxies, token rotation, and why it does not answer | `references/42-ai-assistant-self-hosted.md` | server shell |
@@ -422,7 +423,7 @@ is instructions for the admin rather than work you performed.
 | Users, invites, SSO (Entra/Okta/Google/SAML), MFA, lockout, SMTP, roles | `references/04-identity-and-sso.md` | IdP console, server shell |
 | Install/enrol/deploy the client on any OS, fleets; the client as a container (`ghcr.io/netzilo/net-client`, rootless or kernel), a routing peer or exit node in Docker, Kubernetes or OpenShift without admin rights, `NZ_` variables | `references/05-client-install-and-deploy.md` — §6 containers | device |
 | Installer command lines: every switch, MSI property and exit code of the Windows client (MSI, offline EXE, pack, online EXE) and the Enterprise Browser (MSI, EXE), tenant-named installers, `CONFIGFILE` pre-enrolment, Intune/SCCM/GPO/Jamf detection and return codes, upgrade and uninstall, macOS `.pkg` and Linux; why a switch was ignored | `references/48-installer-command-lines.md` — §1 to pick the file, §4 quick reference, §18 diagnosis | device
-| Any CLI flag, env var, config path, log field; the desktop app's tray menu and where the removed tray items went | `references/06-client-cli-reference.md` | device |
+| Any CLI flag, env var, config path, log field; the desktop app's tray menu and where the removed tray items went; `netzilo down` (sign out, device kept) versus `netzilo logout`/`deregister` (free the device), what a service stop or uninstall does to the device's identity, "this device is registered to another user" | `references/06-client-cli-reference.md` — §2 and **Service safety** | device |
 | Device won't connect, relayed, DNS, routes, SSH, daemon unreachable | `references/07-client-troubleshooting.md` | device |
 | "Device A can't reach host X" (peer, routed LAN/VPC, or exit node) | `references/11-connectivity-diagnosis.md` — the full procedure | API, device |
 | Diagnose or repair a specific peer **from the agent**: find the device, whose it is and what that permits, check it, read a result, change it well, and when a change needs the admin's approval | `references/36-device-tools.md` — the procedure | API, device tools |

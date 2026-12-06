@@ -6,14 +6,14 @@ requires:
 - server-shell
 executable_on:
 - human-operator
-chars: 26332
+chars: 27512
 sections:
 - id: '1'
   title: How users get into the account
   chars: 2322
 - id: '2'
   title: Account-level authentication settings (Dashboard → Settings)
-  chars: 1634
+  chars: 2042
 - id: '3'
   title: The built-in identity provider (self-hosted Netzilo Server)
   chars: 3028
@@ -22,7 +22,7 @@ sections:
   chars: 3008
 - id: '5'
   title: Login failure messages and what they mean
-  chars: 6034
+  chars: 6806
 - id: '6'
   title: E-mail (SMTP) — required for invitations and password-reset mails
   chars: 1371
@@ -104,7 +104,7 @@ on their detail page. They are excluded from per-user billing/metering.
 | Authentication | **Peer login expiration** + *Expires in* (1–180 days/hours) | `peer_login_expiration_enabled`, `peer_login_expiration` (s) | applies only to SSO-enrolled peers; default enabled, 24 h; setup-key peers exempt |
 | Authentication | **Peer inactivity expiration** | `peer_inactivity_expiration_enabled`, `peer_inactivity_expiration` (s) | disconnects idle SSO peers after the period |
 | Groups | **Enable user group propagation** | `groups_propagation_enabled` | user's auto-groups copied to their peers (default on) |
-| Groups | **Enable JWT group sync** + *JWT claim* + *JWT allow group* | `jwt_groups_enabled`, `jwt_groups_claim_name`, `jwt_allow_groups` | groups are matched by **name** to existing Netzilo groups; never created from tokens; claim-granted membership is revoked when the claim changes |
+| Groups | **Enable JWT group sync** + *JWT claim* + *JWT allow group* | `jwt_groups_enabled`, `jwt_groups_claim_name`, `jwt_allow_groups` | groups are matched by **name** to existing Netzilo groups; never created from tokens; claim-granted membership is revoked when the claim changes. Applied **after** the sign-in, not during it (5.6.644+): a sign-in whose claim would change something queues it, and about 0.5 s later all queued users of the account are applied in one save, so the new groups and policies reach devices a moment after sign-in. A device registered meanwhile joins the groups the user is about to have. Lost to a server stop, the change comes back at the user's next sign-in |
 | Permissions | **Disable portal access for regular users** | `regular_users_view_blocked` | users → `/install` instead of `/workplace` |
 | Authentication | peer approval | `extra.peer_approval_enabled` | Cloud feature; no toggle is rendered in the current self-hosted UI, approval is acted on per peer (Peers → **Approve**) |
 
@@ -234,7 +234,7 @@ table is `13-log-interpretation.md` §4.8). The identity-related reasons:
 | `validate access token failed with error: invalid JWT token audience field` | the token the IdP returned does not carry the audience the login flow told the client to expect — the IdP application and the server's flow settings disagree | align the audience in the IdP application (§3: the `Cli` app) with the server's flow configuration |
 | `client session authentication not configured` | the dashboard tried to log the device in through the browser session, but the server has no client-session audience configured | self-hosted `03` §3; `netzilo up` (PKCE or setup key) still works |
 | `user does not belong to any of the allowed JWT groups` | *JWT allow group* is set and the user's claim does not contain it | §1; `25-users-groups-and-account-settings.md` §7 |
-| `invalid user` / `can't login with this credentials` | the SSO user is not the owner of this peer — the device was enrolled by someone else | log in as the owner, or delete the peer and re-enrol as the new user |
+| `this device is registered to another user; deregister it to sign in as a different user` (older servers: `invalid user` / `can't login with this credentials`) | the SSO user is not the owner of this peer — the device was enrolled by someone else | a 5.6.645+ client signing in through the service starts over with a new peer for the new user by itself; a foreground client: `netzilo deregister --config <path>`; older clients: log in as the owner, or delete the peer and re-enrol as the new user (`13` §4.8) |
 
 Two admin-side messages belong to the same layer:
 
@@ -243,6 +243,12 @@ Two admin-side messages belong to the same layer:
   identity-provider manager (`IdpManagerConfig.ManagerType` is `none` or missing, §8), so
   it cannot create the IdP user or send the mail. Use **Create password** instead, or
   configure the IdP manager.
+- `the Zitadel IdP must be configured to send user invites` (HTTP 412, 5.6.648+): an
+  identity-provider manager exists but the Zitadel client configuration does not; the
+  invited user is created in Zitadel, so invites need it. Same remedy.
+- `jwt group sync: account <id> not read: …` / `jwt group sync: account <id> not saved
+  (N user(s)): …` (management log, ERRO): IdP group changes from sign-ins could not be
+  applied; they are applied at those users' next sign-in.
 - `JWT groups are enabled but no claim name is set` (management log, ERRO): Settings →
   Groups has **Enable JWT group sync** on with an empty **JWT claim**; no groups are synced
   for anyone until the claim is set (or sync is turned off).

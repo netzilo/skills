@@ -6,14 +6,14 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 22266
+chars: 22567
 sections:
 - id: '1'
   title: Tell people before you install, not after
   chars: 1073
 - id: '2'
   title: The page to publish
-  chars: 11282
+  chars: 11583
 - id: '3'
   title: Translating what the employee says
   chars: 8305
@@ -70,8 +70,11 @@ in the background and you should not need to think about it.
 **Default Workplace**. Press **Connect** and sign in with your work account in the
 browser page that opens. If your company gave you another workplace address, use **Add
 Workplace** and enter it. After that the window shows your Workplace, and the Netzilo icon
-in the menu bar or system tray has **Open...**, **Connect** and **Disconnect**; closing
-the window leaves Netzilo running there. On a Mac the
+in the menu bar or system tray has **Open...**, **Connect**, **Disconnect** and **Log
+out**; closing the window leaves Netzilo running there. **Disconnect** signs you out and
+keeps this computer registered: sign in again to reconnect. **Log out** frees the
+computer for someone else: Netzilo forgets your workplaces and the next person to sign in
+gets it as their own device. Use **Log out** only when you hand the computer over. On a Mac the
 first launch asks you to approve the app in System Settings. There are **three separate
 approvals** and all of them are needed: a network extension, a security extension, and
 Full Disk Access for the security monitor. If you approve only the first, the app appears

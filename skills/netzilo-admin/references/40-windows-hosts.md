@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 31569
+chars: 31686
 sections:
 - id: '1'
   title: What is on a Windows host
-  chars: 5252
+  chars: 5299
 - id: '2'
   title: Install, upgrade, uninstall (what each keeps or wipes)
   chars: 5699
@@ -20,7 +20,7 @@ sections:
   chars: 3144
 - id: '4'
   title: Service and driver failures
-  chars: 3086
+  chars: 3156
 - id: '5'
   title: DNS on Windows
   chars: 2236
@@ -88,7 +88,7 @@ is added to `PATH`; a shell needs the full path to `netzilo.exe`.
 
 | Name | Display / role | Start | Notes |
 |---|---|---|---|
-| `Netzilo` | the client service, runs as `SYSTEM` | automatic | recovery action: restart. Stopping it logs the device out (`references/06-client-cli-reference.md`) |
+| `Netzilo` | the client service, runs as `SYSTEM` | automatic | recovery action: restart. Stopping it disconnects; on clients before 5.6.645 it also logs the device out (`references/06-client-cli-reference.md`) |
 | `ntzldrv` | file protection driver | | protects the install folder and workspace data |
 | `nwfilter` | AI network filter driver (`nwfilter64.sys`) | | present only on x64 administrator installs |
 | `NtzlSb` | workspace sandbox driver | demand | workspace only |
@@ -239,8 +239,9 @@ has no drivers is a non-administrator install; its client log is
 **Service environment.** Persistent variables for the service (for example a debug log
 level or a userspace-WireGuard test) go into
 `HKLM\SYSTEM\CurrentControlSet\Services\Netzilo\Environment` as REG_MULTI_SZ lines
-`NAME=value`, followed by a service restart. Remember that stopping or restarting the
-service is a full client shutdown that logs the device out and resets its enrolment state
+`NAME=value`, followed by a service restart. A restart keeps the device signed in on
+clients 5.6.645 and later; on older clients stopping or restarting the service is a full
+client shutdown that logs the device out and resets its enrolment state
 (`references/06-client-cli-reference.md`, `references/36-device-tools.md`); prefer
 `mod.loglevel` for a temporary level.
 

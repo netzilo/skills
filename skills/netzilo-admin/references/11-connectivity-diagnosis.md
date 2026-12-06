@@ -8,7 +8,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 28151
+chars: 28505
 sections:
 - id: '0'
   title: Classify the target (2 minutes)
@@ -21,7 +21,7 @@ sections:
   chars: 3678
 - id: '3'
   title: Does policy allow it? (resolve it, don't eyeball it)
-  chars: 3653
+  chars: 4007
 - id: '4'
   title: Is the route correct and delivered? (routed hosts and exit nodes)
   chars: 2740
@@ -217,10 +217,14 @@ bidirectional rules). Interpretation:
   The evidence is on A: its log has `❌ Posture check '<name>' (ID=<id>) FAILED` and
   `Posture check '<name>' FAILED at <check type>` for the check it fails, and the peer
   (or the route whose routing peer it is) is missing from `netzilo status -d`. The
-  account may also record `peer.access.blocked` events naming A:
-  `nz "/events/paginated?limit=50&code=peer.access.blocked&q=<A-name>" | jq '.events[] | {timestamp,meta}'`
-  — the event meta names the failing check and reason. It is recorded only while a
-  destination peer is connected, so no event proves nothing.
+  account may also record the evaluation naming A:
+  `nz "/events/paginated?limit=50&code=policy.evaluation&code=peer.access.blocked&q=<A-name>" | jq '.events[] | {timestamp,meta}'`
+  — on current clients `meta.not_applied[]` names the policy, the failing check and the
+  reason (sent only when the outcome changes); on older clients `peer.access.blocked`
+  does, recorded only while a destination peer is connected. No event proves nothing.
+- Tunnel failures between A and B on current clients: `code=peer.tunnel.failed&q=<A-name>`
+  — `reason` `peer_offline` (B not connected), `timeout`, `ice_failed` (NAT/relay, §5) or
+  `signal_unavailable` (A cannot reach signal).
 - Rule has **`allowed_routes`** → routed destinations must fall inside those CIDRs (§4).
 - Policy just changed → peers pick up changes within ~30 s; `netzilo refresh` on A
   requests a sync at once.

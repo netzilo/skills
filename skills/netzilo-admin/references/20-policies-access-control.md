@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 10634
+chars: 11298
 sections:
 - id: '1'
   title: Model
-  chars: 1281
+  chars: 1627
 - id: '2'
   title: Field reference (Create New / Update Access Control Policy)
   chars: 3066
@@ -23,10 +23,10 @@ sections:
   chars: 1894
 - id: '5'
   title: Semantics you must get right
-  chars: 1330
+  chars: 1407
 - id: '6'
   title: Diagnosis — "why can't A reach B / why can A reach B?"
-  chars: 1651
+  chars: 1892
 ---
 # Admin Skill — Policies (Access Control)
 
@@ -56,8 +56,12 @@ field, safe change procedures, and how to prove why a connection is or is not al
   the receiving peer accepts inbound traffic over the tunnel. Consequence: after a change
   the *source* peers must have received the new network map (within ~30 s, or
   `netzilo refresh`).
-- Rules also generate **audit events**: `peer.access.granted` (which policy) and
-  `peer.access.blocked` (which posture check and reason).
+- Rules also generate **audit events**. Current clients (access events v2, `30` §1):
+  `policy.evaluation` "Policies evaluated" when the set of applying policies changes
+  (applied ones with rule and peer counts; not-applied ones with the failing posture check
+  and reason) and `peer.tunnel.established` / `peer.tunnel.failed` /
+  `peer.tunnel.disconnected` per tunnel. Older clients: `peer.access.granted` (which
+  policy) and `peer.access.blocked` (which posture check and reason).
 
 ---
 
@@ -184,7 +188,8 @@ Attach a **Date & Time** posture check (`21-posture-checks.md`) to the policy.
   do not restrict peer-to-peer traffic.
 - **Posture checks** apply to the **source** peer of every rule in the policy; with
   **All** every check must pass, with **Any** one is enough. A failing check blocks *all*
-  rules of that policy for that peer and logs `peer.access.blocked`.
+  rules of that policy for that peer and logs it (`policy.evaluation` `not_applied[]` on
+  current clients, `peer.access.blocked` on older ones).
 - Disabling a policy disables all rules; disabling a single rule is possible via API
   (`enabled:false` on the rule) and in the JSON view.
 - Group deletion is refused while a policy references the group.
@@ -206,16 +211,19 @@ Attach a **Date & Time** posture check (`21-posture-checks.md`) to the policy.
    groups and destinations cover B's groups (or the reverse for bidirectional rules).
 3. **No rule** → create/adjust. **Rule but wrong protocol/ports** → the symptom is
    "ping works but the port does not" (or vice versa). **Rule with posture checks** →
-   `GET /api/events/paginated?code=peer.access.blocked&q=<A>` shows the failing check and
-   reason.
+   `GET /api/events/paginated?code=policy.evaluation&code=peer.access.blocked&q=<A>` shows
+   the failing check and reason (`not_applied[].posture_check` / `reason` on current
+   clients).
 4. **Default still enabled?** Then everything is allowed and a "policy not working" report
    is really "Default masks it".
 5. **Change not applied yet** → `netzilo status -d` on A must list B; `netzilo refresh`.
    Peers receive updates within ~30 s.
 6. **Routed destination** → additionally validate the route and the routing peer
    (`22-network-routes-and-exit-nodes.md` §6); a rule's Routes field can exclude the target.
-7. **Unexpected access** → search `peer.access.granted` events for the pair; the event
-   names the policy that granted it. Check for broad rules using `All`, duplicate policies,
+7. **Unexpected access** → search `peer.tunnel.established` (current clients) or
+   `peer.access.granted` (older) events for the pair; A's latest `policy.evaluation` lists
+   the policies that apply to it (`applied[]`), and the older event names the policy that
+   granted it. Check for broad rules using `All`, duplicate policies,
    and bidirectional rules that were meant to be one-way.
 
 Common mistakes: one-way rule with the arrow pointing the wrong way (recreate with the

@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 64021
+chars: 66029
 sections:
 - id: '1'
   title: How it works
   chars: 8193
 - id: '2'
   title: Requirements
-  chars: 1514
+  chars: 2624
 - id: '3'
   title: Install
   chars: 6060
@@ -55,10 +55,10 @@ sections:
   chars: 4890
 - id: '10'
   title: Troubleshooting
-  chars: 7885
+  chars: 8748
 - id: '11'
   title: Limits to state before a customer discovers them
-  chars: 2569
+  chars: 2604
 ---
 # Admin Skill — The Netzilo AI Gateway (`netzilo-aigw`)
 
@@ -220,6 +220,19 @@ Copilot, the Anthropic and OpenAI SDKs, curl), else the User-Agent's product nam
   gateway refuses every chat request (no filters can be loaded) and cannot identify callers
   on the tunnel door. Management refuses usage and conversations (403) from a token
   without admin rights.
+  **The gateway renews its service token itself** (netzilo-aigw 5.6.645+): every hour it
+  checks the token's expiry, and once less than 7 days and less than half its lifetime
+  remain it creates a new token on the same service user, named `<name> (renewed)`, with
+  the same lifetime, and switches to it without a restart (log `gateway: service PAT
+  "<name>" renewed as "<name> (renewed)" for N days (it had N days left)`). The renewed
+  token is kept in `<--data-dir>/service-pat.json`, so a restart keeps using it; the
+  configured token stays valid until it expires on its own (another gateway may share it),
+  and the gateway deletes only tokens it made itself once they expire. Configuring a
+  different `--service-pat` wins over the renewed one. A token that never expires
+  (`expirable: false`, `09` §3) is never renewed. Without a writable data directory the
+  renewal is lost at restart (`gateway: no data directory: …`); if management is
+  unreachable it retries every hour (`gateway: service PAT not renewed (N days left): …`),
+  so a management outage of up to a week still leaves a valid token.
 - The gateway peer must be reachable as a **destination**: a network policy from the
   users' device groups to the gateway peer's group on TCP 8447 for the tunnel door. The
   Default All↔All policy covers it; a hardened account needs an explicit rule.
@@ -836,6 +849,8 @@ and users are fetched afresh.
 | Symptom | Check | Fix |
 |---|---|---|
 | Service exits at once, `a service PAT is required…` / `ai mode needs a peer of its own` / `give either a setup key or a PAT` | the saved settings (`netzilo-aigw.json`) | `sudo netzilo-aigw up --service-pat <token> --setup-key <key>` (exactly one of `--setup-key`/`--pat`) |
+| Workplace shows every gateway model **Offline**, chat refused for everyone; management records `user.failedlogin` with `error_type: expired_token` and the gateway's token name | the gateway's service token expired (a gateway older than 5.6.645 does not renew it; a newer one logs `gateway: service PAT not renewed …` when it could not) | create a new token on the service user (or one that never expires) and `sudo netzilo-aigw up --service-pat <new>`; upgrade the gateway so it renews by itself |
+| `gateway: the renewed service PAT was refused; using the configured one` | the token in `service-pat.json` was deleted or revoked on the server | nothing if the configured token is still valid; otherwise configure a new one |
 | `up` ends "running but not connected after 1m30s: <reason>" | the gateway started but `/readyz` never answered 200 (management unreachable, a refused setup key or token) | read the log line it prints (`journalctl -u netzilo-aigw -n 50`), fix the flag with `up --<flag> …` |
 | Gateway gone after the SSH session ends | it was started with `run` in the foreground | `sudo netzilo-aigw up` (same flags) installs and starts the service |
 | `management-url: not an absolute URL` | the flag | scheme and host only, no path |
@@ -858,7 +873,7 @@ and users are fetched afresh.
 | Claude Desktop: `gateway SSO: server does not advertise device_authorization_endpoint` | `GET <gateway>/anthropic/.well-known/oauth-authorization-server` has no `device_authorization_endpoint`: gateway or management too old | upgrade; re-read the metadata |
 | Claude Desktop: `gateway SSO device init failed: HTTP 400` | management is older than the device sign-in (it required a client id) | upgrade management |
 | Consent page: "That code was not found or has expired. Check it and try again." | mistyped code (letters only, `XXXX-XXXX`), or more than 10 minutes since Claude showed it | retype; after 10 minutes start the sign-in again in Claude |
-| **Allow** pressed, Claude keeps waiting | Claude polls every 5 s and must collect the token within 5 minutes of Allow; a management restart or another replica (§11) lost the pending sign-in | wait a few seconds; else sign in again; single replica or session affinity |
+| **Allow** pressed, Claude keeps waiting | Claude polls every 5 s and must collect the token within 5 minutes of Allow; pending sign-ins are kept in Redis, so a management restart or another replica does not lose them (a server without Redis keeps them in one process's memory); management logs `mcp oauth: shared sign-in store: …` when Redis refused the record | wait a few seconds; else sign in again |
 | 429 `too many sign-ins from this address; try again later` | 30 device sign-in starts per address in 10 minutes (a shared egress address counts as one) | wait for the window |
 | Through a published application: 502 `The application did not answer.` | target without `:8447`; gateway down; no policy from the user's device groups to the gateway peer; the proxy still on a stale target (≤10 min on old proxies) | fix the target; `44` §11 |
 | Through a published application: 404 `There is no application at this address.` | application disabled or unpublished; name cache up to 30 s old | enable; wait; `44` §11 |
@@ -891,9 +906,10 @@ admin, and `netzilo-aigw --version`.
   their counters.
 - **A revoked token works for up to a minute** at the door; management refuses it
   immediately, so the window is the gateway's cache only.
-- **Sign-ins at the gateway live in one management process** for 10 minutes — connector
-  and device sign-ins alike: several management replicas need session affinity, and a
-  management restart drops sign-ins mid-flight (the user starts again).
+- **Sign-ins at the gateway are kept in Redis** for 10 minutes — connector and device
+  sign-ins alike: several management replicas need no session affinity and a management
+  restart does not drop them (`02` §21). Only a server without Redis keeps them in one
+  process's memory.
 - **The device sign-in exists only under `/anthropic`.** Claude Desktop's endpoint must be
   exactly `<gateway>/anthropic`; `/v1` and `/openai` are token-only surfaces.
 - **A token from a gateway sign-in lasts 1 day** (refresh token 30 days, rotated on each
