@@ -7,6 +7,20 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.25.1 — 2026-12-07
+
+Management's own address on the allowlist when the customer's proxy is in front. Patch:
+clarification.
+
+- `55` §2 and §6.3:
+  - behind the customer's own proxy, Management calls Zitadel through the public domain;
+  - when the proxy sees the server's public address, that address must be on the list;
+  - how to find it: the source of `/zitadel.admin.v1.AdminService/ListEvents` in the
+    access log;
+  - the check that those requests answer `200`.
+- Verified with nginx in front and the §6.1 rules: Management's sign-in event pulls, user
+  search and import, invites and user create/delete all succeeded.
+
 ## 4.25.0 — 2026-12-07
 
 The client address at the reverse proxy, and the admin access restriction that decides by it.

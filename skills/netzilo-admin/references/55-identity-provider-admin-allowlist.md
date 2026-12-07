@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 36208
+chars: 37068
 sections:
 - id: '1'
   title: Which paths stay open and which are restricted
   chars: 943
 - id: '2'
   title: Which addresses must stay on the list
-  chars: 981
+  chars: 1755
 - id: '3'
   title: Docker install (Caddy)
   chars: 3359
@@ -25,7 +25,7 @@ sections:
   chars: 12846
 - id: '6'
   title: Other proxies (nginx, Traefik) and load balancers
-  chars: 11483
+  chars: 11569
 - id: '7'
   title: Related hardening
   chars: 273
@@ -80,6 +80,19 @@ profile pages. Password changes and MFA setup that happen during sign-in are on 
      every private and loopback range).
    - Kubernetes: Management calls Zitadel through the public hostname, so the ingress
      sees the Management pod's address. Allow the cluster's pod address range (§4.1).
+   - Behind your own proxy (§6): Management calls Zitadel through the public domain,
+     so its requests pass that proxy. They are allowed by the private ranges when the
+     proxy sees a private address. When the server reaches its domain through its
+     public IP, the proxy sees that public address: add it. To find it, look in the
+     proxy's access log for `/zitadel.admin.v1.AdminService/ListEvents`. Management
+     sends it every few seconds, so its source is Management's address. In a test
+     with nginx in front and the §6.1 rules, Management's own requests all returned
+     200, none was refused:
+     - sign-in event pulls (`ListEvents`, gRPC);
+     - user search and import;
+     - token requests.
+
+     User sync, invites and user create/delete worked.
 2. **Your administrators' public IPs or office ranges**, for the Zitadel console and
    any automation against the Zitadel API. Get them from the admin; never guess them.
    From an admin machine: `curl -s https://ifconfig.me`.
@@ -720,7 +733,8 @@ same behavior; only the wording of one error on the dashboard's Settings page di
 
 Deny the paths of §1 and §5.3 unless the source is on the list, using the proxy's own
 source-address rule. Keep Management's own sources (§2, §5.2) on the list, and run the
-tests in §3.4 and §5.4.
+tests in §3.4 and §5.4. Check that Management's `ListEvents` requests answer
+`200` in the proxy's access log.
 
 ## 7. Related hardening
 
