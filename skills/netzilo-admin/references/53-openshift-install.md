@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 55938
+chars: 55861
 sections:
 - id: '1'
   title: What gets deployed
@@ -22,7 +22,7 @@ sections:
   chars: 2226
 - id: '5'
   title: Cluster prerequisites
-  chars: 4846
+  chars: 4769
 - id: '6'
   title: Install with Helm
   chars: 23214
@@ -250,12 +250,11 @@ The ingress and the gateway Services carry `metallb.io/address-pool: netzilo`,
 `metallb.io/allow-shared-ip: netzilo-ingress` and `metallb.io/loadBalancerIPs:
 <ingress address>`, TURN carries the pool and its own address. MetalLB shares an
 address only between Services with the same key **and `externalTrafficPolicy:
-Cluster`**; with `Local` the second Service never gets the address. The module's
-`external_traffic_policy` defaults to `Local` (as production), which keeps clients' real
-addresses: on MetalLB, either set it to `Cluster` (the ingress and the gateway then see
-node addresses, so posture checks by network range or location and the admin access
-restriction judge the node), or give the gateway its own address and DNS name and set each
-account's clientless proxy address to it (`43-clientless-access-gateway.md`).
+Cluster`**; with `Local` the second Service never gets the address. The consequence:
+the ingress and the gateway see the node's address as the client's, so posture checks by
+the browser's network range or location judge the node, not the user. A customer who
+needs the real client address there gives the gateway its own address and DNS name and
+sets each account's clientless proxy address to it (`43-clientless-access-gateway.md`).
 
 **Another load-balancer implementation** (a vendor controller): use its own annotations
 in place of the MetalLB ones in §6 (the module's `load_balancer_annotations`).

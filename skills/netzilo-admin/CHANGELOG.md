@@ -25,8 +25,6 @@ Minor version: a new procedure.
 - `02` §4.10: `--upgrade` and `update management` add the Caddyfile headers.
 - `03` §3: two rows, a restriction refusing admins at allowed addresses, and impossible
   addresses in the activity log.
-- `53`: the Terraform module's `external_traffic_policy` (default `Local`, as production)
-  and what MetalLB installs do with it.
 - `SKILL.md` rule 13 (new): check the client address on every install, upgrade and review.
   Verified on a fresh installer deployment: before the change a device could set the address
   Management recorded on the gRPC route; after it, the real address.
