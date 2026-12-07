@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 34082
+chars: 34798
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -16,7 +16,7 @@ sections:
   chars: 4656
 - id: '3'
   title: Cannot log in to the dashboard
-  chars: 2763
+  chars: 3479
 - id: '4'
   title: Clients cannot connect to the server
   chars: 1882
@@ -157,6 +157,8 @@ Get full logs for the failing service: `docker compose logs --since 30m <service
 | `user.failedlogin` events pile up in Activity | expected audit of failed IdP logins | investigate the user/IP |
 | New user invited from dashboard never receives email | same SMTP gap | create the user with **Create password** instead of **Email invitation**, or configure SMTP |
 | Admin sees plan limits ("Upgrade Plan") on a self-hosted server | tenant not Enterprise and MSP mode not active | `02-server-operations.md` §12.2 |
+| `admin access is not allowed from <address>` for an admin at an allowed address, or every admin at once | the admin access restriction sees a different address: a proxy, load balancer or node address (the client address is lost before Management), or the admin's address changed | run the test in `01-server-install.md` §1.7; fix the proxy chain; to get back in, the operator turns the restriction off (`25-users-groups-and-account-settings.md` §4a) |
+| Activity log or peer locations show addresses that cannot be right (a private address for outside callers, or one a device chose) | the reverse proxy does not set `X-Real-IP` / `X-Forwarded-For` itself on every Management route | `01-server-install.md` §1.7 |
 
 ---
 

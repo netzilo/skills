@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 18092
+chars: 20466
 sections:
 - id: '1'
   title: Roles and visibility
@@ -20,7 +20,7 @@ sections:
   chars: 840
 - id: '4'
   title: Account settings — reference
-  chars: 4058
+  chars: 6432
 - id: '5'
   title: API
   chars: 1615
@@ -142,6 +142,37 @@ names stable — JWT sync and scripts match by name.
 | Tenant (owner) | **Company Logo** (PNG/JPG/SVG ≤ 500 KB), Tenant Name, **Tenant ID** (for support), **Delete Tenant** (irreversible) | | `/api/tenant/logo`, `DELETE /api/accounts/{id}` |
 
 Cloud only: peer approval (`extra.peer_approval_enabled`), acted on per peer.
+
+### 4a. Admin access restriction (Settings → Permissions → Restrict admin access, owner)
+
+With **Restrict admin access** on (the list of **Allowed IP addresses** appears under it; saved with **Save Changes**), owners, admins and service users may use Management only
+from the listed addresses: the dashboard and the REST API with a session or a personal access
+token, and a device login carrying their token. Outside the list every such request is
+refused, `403` / `PermissionDenied` "admin access is not allowed from <address>". There is no
+reduced view. Regular users are not affected, and neither are devices registering with a setup
+key or devices already connected.
+
+- **Entries** (up to 64, IPv4 or IPv6): a single address `203.0.113.7`, a range
+  `203.0.113.10-203.0.113.50`, a CIDR `198.51.100.0/24`. Refused: an entry that admits every
+  address (`0.0.0.0/0`, `::/0`) and an IPv6 address with a zone (`%eth0`). Repeats are dropped.
+  Both fields of the `PUT` are required (`400` otherwise).
+- **Saving.** Only an owner may change it. Turning it on needs at least one entry, and the
+  caller's own address must be in the list; otherwise the save is refused with
+  "your address <A> is not in the allowed ips" (`422`) and nothing changes. Before turning it
+  on, list every address admins work from, and the egress addresses of every gateway or
+  automation that uses a service user's token.
+- **API**: `PUT /api/tenant/admin-access {"enabled": true, "allowed_ips": ["…"]}`; the state is
+  in `GET /api/tenant` as `admin_access_restricted` and `admin_allowed_ips`.
+- **Audit**: each refusal is a *User failed login* event with `error_type: ip_not_allowed`,
+  `auth_method` (`jwt`, `pat`, `grpc`) and the address, at most once a minute per user and
+  method. A refused request is not recorded as a login and does not mark its access token
+  used. Changes are *Tenant updated*.
+- **Locked out** (an admin's address changed): the server operator turns it off with the
+  internal API token, keeping the list:
+  `curl -X POST https://<domain>/api/internal/tenants/<Tenant ID>/admin-access/disable -H "Authorization: Bearer <InternalAPIToken from management.json>"`
+  (the Tenant ID shown under Settings → Tenant; the account ID works too).
+- **Depends on the reverse proxy** setting the client address: `01-server-install.md` §1.7.
+  Run its test before turning this on.
 
 ---
 

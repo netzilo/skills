@@ -315,5 +315,10 @@
     "requires": [
       "api"
     ]
+  },
+  "55-identity-provider-admin-allowlist.md": {
+    "requires": [
+      "server-shell"
+    ]
   }
 }

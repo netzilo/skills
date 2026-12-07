@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 36953
+chars: 42271
 sections:
 - id: '0'
   title: What gets installed (all paths)
   chars: 6120
 - id: '1'
   title: Path A — On-prem / any Linux server (one-liner)
-  chars: 9823
+  chars: 14802
 - id: '2'
   title: Path B — AWS Marketplace (CloudFormation)
   chars: 4517
@@ -37,7 +37,7 @@ sections:
   chars: 751
 - id: '9'
   title: Reporting template
-  chars: 1316
+  chars: 1655
 ---
 # Netzilo Server — Installation Runbook (all delivery paths)
 
@@ -302,6 +302,10 @@ if any required artifact (database dumps, `management.json`, `zitadel.env`,
 certificates) is missing. Agree a date for the isolated restore rehearsal (§6.4); until
 one has passed the customer is not disaster-recovery ready, and say so in the handover.
 
+Then ask whether the identity provider's administration APIs and console should be
+limited to known addresses, and offer `55-identity-provider-admin-allowlist.md` §3. Sign-in
+stays open to everyone. Apply it only with the customer's own list of addresses.
+
 **Workplace name.** The desktop app and the browser extension list the server in their
 workplace picker by the name in `https://<domain>/.well-known/netzilo.json`; no install
 path sets one, so they show the address. To show a name, add
@@ -317,6 +321,99 @@ The **AI Assistant** is installed and healthy but stays hidden until an owner co
 an AI provider and approves a model for Assistant under Integrations → Artificial
 Intelligence (`30-activity-reports-and-integrations.md` §4a). No model key ships with
 the server; say so when handing over, so its absence is not reported as a fault.
+
+### 1.7 The client address at the reverse proxy (every install, every path)
+
+Management records each caller's address from the `X-Real-IP` and `X-Forwarded-For`
+headers the reverse proxy in front of it sets. That address appears in the activity log
+and in peer locations, location posture checks use it, and the **admin access
+restriction** decides by it (`25-users-groups-and-account-settings.md` §4a). So, on every
+install, in front of every path (A, B, C, §5 and the legacy §7):
+
+1. **The proxy sets both headers itself, on every Management route**, replacing whatever
+   the client sent: REST (`/api/*`), gRPC (`/management.ManagementService/*`) and gRPC over
+   WebSocket (`/ws-proxy/management*`, where the proxy has that route). A route that passes
+   the client's own `X-Real-IP` through lets any device claim any address.
+2. **Management is reachable only through that proxy.** Its port is never published or
+   opened to the outside.
+3. **The proxy sees the real client address.** A load balancer or second proxy in front
+   that hides it makes every caller look like that device.
+
+**Installer (Caddy).** Installs from the current engine write this by default: the `/api/*`
+and the gRPC route each carry
+
+```
+    reverse_proxy /management.ManagementService/* h2c://management:80 {
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {remote_host}
+    }
+```
+
+Check an installed server (both routes must show the two `header_up` lines):
+
+```bash
+sudo grep -nA3 -E 'reverse_proxy (/api/\*|/management\.ManagementService/\*)|ws-proxy/management' /opt/netzilo/Caddyfile
+```
+
+An older server lacks them on the gRPC route. `--upgrade` and `update management` with the
+current wrapper add them (`02-server-operations.md` §4.10). To add them by hand: back up the
+Caddyfile, change the single-line `reverse_proxy /management.ManagementService/* …` (and
+`reverse_proxy /api/* management:80` or the `/ws-proxy/management*` route, if those are
+single lines) into the block above, then write it through the container, because the file is
+a single-file bind mount and `sed -i` makes a new file the container never sees:
+
+```bash
+cd /opt/netzilo && sudo cp Caddyfile Caddyfile.bak-$(date +%Y%m%d%H%M)
+# edit a copy (e.g. /tmp/Caddyfile.new), then:
+sudo docker exec -i caddy sh -c 'cat > /etc/caddy/Caddyfile' < /tmp/Caddyfile.new
+sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile && sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+**Another proxy or load balancer in front of Caddy** (an appliance, a corporate proxy): Caddy
+then sees that device's address. Tell Caddy to believe that device, and only it, and use the
+address it resolves instead of the connection's (Caddy 2.7 or newer):
+
+```
+{
+    servers {
+        trusted_proxies static <front proxy address or range>
+    }
+}
+…
+        header_up X-Forwarded-For {client_ip}
+        header_up X-Real-IP {client_ip}
+```
+
+The front device must set `X-Forwarded-For` itself the same way. Never list a range a client
+can send from.
+
+**Kubernetes and OpenShift (ingress-nginx).** By default ingress-nginx sets `X-Real-IP` and
+`X-Forwarded-For` to the address it sees, which is what is needed. Keep
+`use-forwarded-headers` and `enable-real-ip` off unless a trusted load balancer sits in front,
+and then set `proxy-real-ip-cidr` to that load balancer only. Run the test below before turning
+on the admin access restriction: it must show the caller's own public address.
+
+**Any other proxy.** The same three conditions. For nginx, on the REST and the gRPC locations
+alike: `proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $remote_addr;`
+(`grpc_set_header` in a `grpc_pass` location).
+
+**Test it, from a machine outside the server** (an owner's or admin's token; nothing is saved:
+the request is refused because the list does not hold the caller):
+
+```bash
+curl -s -X PUT "https://$D/api/tenant/admin-access" \
+  -H "Authorization: Token $PAT" -H 'Content-Type: application/json' \
+  -H 'X-Real-IP: 198.51.100.77' -H 'X-Forwarded-For: 198.51.100.77' \
+  -d '{"enabled":true,"allowed_ips":["192.0.2.1"]}'
+# {"message":"your address <A> is not in the allowed ips","code":422}
+curl -s https://api.ipify.org    # this machine's public address
+```
+
+`<A>` must be this machine's public address. `198.51.100.77` means the proxy passes the
+client's headers through (condition 1); a private or proxy address means the real address is
+lost before it (conditions 2 and 3). For the gRPC routes, check the configuration as above
+and compare a connected device's address in Peers with its real public address. Servers
+older than the admin access restriction answer `404` here; check the configuration only.
 
 ---
 
@@ -611,3 +708,5 @@ and state the diagnosis:
 - [ ] Firewall: required inbound rows of §0 open (`80`, `443`, `3478/udp`, `49152–65535/udp`; `5349/tcp` for UDP-blocked client sites; `8443/tcp` when clientless access will be used) — on a self-managed host confirmed by the customer, on a marketplace image by the template
 - [ ] Backup: fail-closed script and schedule installed, first run ended `BACKUP OK`, restore rehearsal date agreed (`02-server-operations.md` §6.2–6.4) — or the customer explicitly declined, in writing
 - [ ] Admin password supplied through chat: `NETZILO_ADMIN_PASSWORD_CHANGE_REQUIRED=true` set and the customer told to replace it at first login
+- [ ] Identity provider administration APIs restricted to known addresses and the §3.4 test passed (`55-identity-provider-admin-allowlist.md`) — or the customer was reminded and declined
+- [ ] Client address: the proxy sets `X-Real-IP` / `X-Forwarded-For` on every Management route and the §1.7 test returned this machine's public address

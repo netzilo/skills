@@ -7,6 +7,63 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.25.0 — 2026-12-07
+
+The client address at the reverse proxy, and the admin access restriction that decides by it.
+Minor version: a new procedure.
+
+- `01` §1.7 (new): Management takes each caller's address from `X-Real-IP` /
+  `X-Forwarded-For`; the proxy must set both itself on every Management route (REST, gRPC,
+  gRPC over WebSocket), Management must be reachable only through it, and the proxy must see
+  the real client. The installer's Caddy blocks (default from this release), checking and
+  fixing an older Caddyfile, Caddy behind another proxy (`trusted_proxies` and `{client_ip}`),
+  ingress-nginx, nginx, and a test that names the address Management sees without saving
+  anything. PASS checklist: the test.
+- `25` §4a (new): the admin access restriction (Settings → Permissions → Restrict admin access): who is
+  refused, entry formats (address, range, CIDR), the owner-only save that must include the
+  caller, the API, the audit events, and how the operator turns it off when locked out.
+- `02` §4.10: `--upgrade` and `update management` add the Caddyfile headers.
+- `03` §3: two rows, a restriction refusing admins at allowed addresses, and impossible
+  addresses in the activity log.
+- `53`: the Terraform module's `external_traffic_policy` (default `Local`, as production)
+  and what MetalLB installs do with it.
+- `SKILL.md` rule 13 (new): check the client address on every install, upgrade and review.
+  Verified on a fresh installer deployment: before the change a device could set the address
+  Management recorded on the gRPC route; after it, the real address.
+
+## 4.24.0 — 2026-12-07
+
+Restricting the identity provider's administration APIs to known addresses at the reverse
+proxy, with sign-in left open. Minor version: a new procedure.
+
+- `55` (new): which Zitadel paths stay open for sign-in and which are administration;
+  the addresses that must stay allowed (Management itself, then the admins); Caddy on a
+  Docker install (backup, the rule, validate and reload, the test, rollback, what upgrades
+  and reinstalls do to it); ingress-nginx on Kubernetes (check real client addresses and
+  Management's range first, a separate allowlisted Ingress, the test, rollback); other
+  proxies. Caddy and ingress-nginx v1.15.1 verified end to end.
+- `55` §5 (new): Management's administration API at the proxy, for self-hosted
+  single-organization servers (never multi-tenant). The validated list: paths blocked on
+  every method, admin-only writes on paths every user reads, and `/api/internal`. Who
+  must stay allowed (admins, automation with service tokens, an AI Gateway on another
+  host). The Caddy block answers with Management's own JSON 403, and its test. On
+  Kubernetes, the prefix entries. Derived from the access-control middleware and
+  handlers, then checked route by route against Management 5.6.648 with a regular
+  user's and an admin's token: a regular user's results and dashboard session unchanged,
+  every listed path refused to an unlisted admin. `{id}` in method rules matches one
+  path segment only (a deeper match would block users' own token and MCP-connection
+  changes).
+- `55` §6: the same rules for nginx and Traefik v3. Verified with Caddy, nginx and
+  Traefik in front of a server, including a regular user's allowed writes executed,
+  their dashboard session, the device sign-in start and 22 encoded or dot-segment path
+  variants.
+- `SKILL.md` rule 12 (new): remind the admin of these restrictions on every install,
+  upgrade and review of a self-hosted server; apply them only with the admin's
+  addresses, and the Management part never on a multi-tenant server.
+- `01` §1.6 and the PASS checklist, `02` §4.10, `04` §3: the reminder, and the `/debug`
+  health check from an allowed address.
+- `19`: Step 6, restricting administration access, as steps a customer can follow.
+
 ## 4.23.1 — 2026-12-07
 
 Server sizing from load tests, stated in concurrent devices. Patch: corrected guidance.

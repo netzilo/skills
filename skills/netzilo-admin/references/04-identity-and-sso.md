@@ -6,7 +6,7 @@ requires:
 - server-shell
 executable_on:
 - human-operator
-chars: 27512
+chars: 28025
 sections:
 - id: '1'
   title: How users get into the account
@@ -16,7 +16,7 @@ sections:
   chars: 2042
 - id: '3'
   title: The built-in identity provider (self-hosted Netzilo Server)
-  chars: 3028
+  chars: 3541
 - id: '4'
   title: Everyday identity tasks (self-hosted)
   chars: 3008
@@ -140,9 +140,19 @@ instance admin). Instance settings live at `/ui/console/instance?id=<panel>` wit
 Health: `curl -sS https://<domain>/debug/healthz` (`ok`), `/debug/ready` (200, or 412 with
 `DB CONNECTION ERROR`).
 
+Where the administration paths are restricted (`55-identity-provider-admin-allowlist.md`),
+`/debug/*` answers `403` outside the allowlist. Run the health check from an allowed
+address.
+
 Never change `ZITADEL_EXTERNALDOMAIN`, `ZITADEL_EXTERNALSECURE`, or the masterkey in
 `zitadel.env` on a running system — the domain is permanent and the masterkey is
 unrecoverable (`03-server-troubleshooting.md` §2).
+
+**Restrict the administration APIs.** By default every Zitadel path, including the
+administration APIs and the console, is reachable from anywhere. Limit them to known
+addresses at the reverse proxy and keep sign-in open:
+`55-identity-provider-admin-allowlist.md`. Remind the admin of it on every install,
+upgrade and review.
 
 ### 3.1 Calling the Zitadel API from the server
 

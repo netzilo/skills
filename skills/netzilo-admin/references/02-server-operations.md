@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 116303
+chars: 116915
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -19,7 +19,7 @@ sections:
   chars: 1203
 - id: '4'
   title: Upgrading
-  chars: 29646
+  chars: 30258
 - id: '5'
   title: Configuration changes
   chars: 2833
@@ -554,6 +554,11 @@ When they are available, the commands are:
 | `… \| sudo bash -s -- install <component>` | adds a component the server lacks, or replaces a broken one with a fresh container and definition; its data volume and settings are kept |
 | `… \| sudo bash -s -- --reinstall` | the only command that erases the server; asks you to type `ERASE` |
 
+Both `--upgrade` and `update management` also bring the Caddyfile's Management routes up
+to date: a route without them gets the two `header_up` lines that set the client address
+(`Caddyfile: management routes set the client address` in the output). A server upgraded any
+other way (§4.2–4.3) keeps its Caddyfile: check and fix it with `01-server-install.md` §1.7.
+
 `<component>` is one of `zitadel`, `management`, `dashboard`, `signal`, `support-worker`,
 `gateway`, `reverse-proxy`. The full form:
 
@@ -635,6 +640,10 @@ same as `update` for them plus a forced recreation of the container.
   Network → Applications). With `--yes`, `NETZILO_APPS_DOMAIN` is required.
 
 Afterwards run the gates of §4.1 and `01-server-install.md` §1.5.
+
+If the identity provider's administration APIs are restricted at Caddy, run
+`55-identity-provider-admin-allowlist.md` §3.4 again: an upgrade keeps the rule, the test
+proves it. If they are not restricted, remind the admin and offer that runbook.
 
 #### 4.10.1 What every command backs up
 

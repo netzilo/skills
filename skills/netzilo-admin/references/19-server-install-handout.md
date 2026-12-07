@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 12254
+chars: 15932
 sections:
 - id: step-1-check-the-prerequisites
   title: Step 1 — Check the prerequisites
@@ -23,6 +23,12 @@ sections:
 - id: step-5-log-in
   title: Step 5 — Log in
   chars: 796
+- id: step-6-restrict-administration-access
+  title: Step 6 — Restrict administration access (recommended)
+  chars: 1983
+- id: step-7-check-that-the-server-sees-your-real
+  title: Step 7 — Check that the server sees your real address
+  chars: 1695
 - id: optional-unattended-scripted-install
   title: Optional — Unattended (scripted) install
   chars: 1722
@@ -164,6 +170,81 @@ Your credentials are also saved on the server at:
 > The first time you open the dashboard, it may take a minute for the HTTPS
 > certificate to be issued. If your browser shows a security warning, wait a
 > minute and refresh.
+
+---
+
+## Step 6 — Restrict administration access (recommended)
+
+Your server's sign-in service (Zitadel) also exposes administration APIs and an admin
+console on your domain. Limit them to your own addresses. Signing in keeps working for
+everyone.
+
+1. Note the public IP addresses your administrators work from (on an admin machine:
+   `curl -s https://ifconfig.me`).
+2. Back up the proxy configuration on the server:
+   ```bash
+   cd /opt/netzilo && sudo cp Caddyfile Caddyfile.bak-$(date +%F-%H%M)
+   ```
+3. Open `/opt/netzilo/Caddyfile` and find the block that starts with your domain
+   (`<your-domain>:443 {`). Inside it, after the `import` lines, add these lines with your
+   administrators' addresses in place of the examples. Keep `private_ranges`: the Netzilo
+   server itself needs it.
+   ```caddyfile
+       @zitadel_admin {
+           path /admin/v1/* /management/v1/* /auth/v1/* /system/v1/* /v2/* /zitadel.* /openapi/* /debug/* /ui/console /ui/console/*
+           not remote_ip private_ranges 203.0.113.10/32
+       }
+       respond @zitadel_admin "Forbidden" 403
+   ```
+4. Check and apply the change:
+   ```bash
+   sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+   sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+   ```
+   The first command must end with `Valid configuration`, and the second must show no
+   error.
+5. Test it from a computer that is **not** on your list:
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://<your-domain>/admin/v1/healthz`
+     prints `403`;
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://<your-domain>/oauth/v2/keys`
+     prints `200`;
+   - signing in to the dashboard still works.
+
+   From one of your listed addresses, `https://<your-domain>/ui/console` must open.
+6. To undo it, copy the backup back over `Caddyfile` and run the reload command from
+   step 4 again.
+
+Upgrades keep this setting. After each upgrade, run the test in step 5 again.
+
+## Step 7 — Check that the server sees your real address
+
+Netzilo Server records each caller's address, shows it in the activity log, and uses it for
+location checks and for **Restrict admin access** (Settings → Permissions), which limits administrators to
+listed addresses. The proxy on your server must set that address itself.
+
+1. Check the proxy configuration on the server:
+   ```bash
+   sudo grep -nA3 -E 'reverse_proxy (/api/\*|/management\.ManagementService/\*)' /opt/netzilo/Caddyfile
+   ```
+   Both routes must be followed by `header_up X-Forwarded-For {remote_host}` and
+   `header_up X-Real-IP {remote_host}`. Servers installed with the current installer have
+   them. If a route has no such lines, upgrade the server (see *Managing your server*): the
+   upgrade adds them.
+2. Test it from a computer outside the server. Create a token first: Team → Users → your
+   user → Create Access Token. Then run, with your domain and token:
+   ```bash
+   curl -s -X PUT "https://<your-domain>/api/tenant/admin-access" \
+     -H "Authorization: Token <your token>" -H 'Content-Type: application/json' \
+     -H 'X-Real-IP: 198.51.100.77' \
+     -d '{"enabled":true,"allowed_ips":["192.0.2.1"]}'
+   curl -s https://ifconfig.me
+   ```
+   The first command changes nothing. It answers `your address <A> is not in the allowed ips`,
+   and `<A>` must be the address the second command prints. If it shows `198.51.100.77` or a
+   private address, don't turn on Restrict admin access; contact Netzilo support with the output.
+
+If another proxy or load balancer of yours sits in front of this server, it must pass your
+users' real addresses on; ask Netzilo support for the setting that fits it.
 
 ---
 
