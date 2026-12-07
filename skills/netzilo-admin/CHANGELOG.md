@@ -7,6 +7,27 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.23.0 — 2026-12-07
+
+Autoscaling Netzilo Server on Kubernetes: the Terraform module's autoscale environment, and
+what several Management replicas need and buy. Minor version: new procedures.
+
+- `02` §21.4 (new): `envs/autoscale` — HPAs and disruption budgets for Management, Signal,
+  dashboard, Zitadel, AI worker and ingress; what it sets; its variables and defaults; node
+  autoscaling; metrics-server (and why it cannot be uninstalled on DigitalOcean); the
+  clientless gateway's own address on cloud load balancers.
+- `02` §21.3: chart `replicas: null` so upgrades keep the autoscaler's count; the Postgres
+  connection budget per pod; requests close to real use (Management 4 GiB without L1, nodes
+  larger than the largest request); Redis memory for several L1-less pods.
+- `02` §21.5: ingress shutdown grace period; streams are not rebalanced after a scale-up.
+- `02` §21.7, §21.9: Signal pod loss, node memory evictions; lock-busy 500s, status-flush
+  lock warnings and pool saturation lines.
+- `02` §21.8 (rewritten): several replicas buy availability and capacity across accounts,
+  not latency for one large account; admin writes to a busy account can return 500.
+- `02` §16, `53` §1: one replica by default, `envs/autoscale` for HPAs. `53` §7.1 (new):
+  installing it; §10: seven new pitfalls (replica reset, `<unknown>` HPA targets, pending
+  pods, evictions, Redis OOM, refused connections on ingress scale-down, DOKS destroy).
+
 ## 4.22.0 — 2026-12-06
 
 Netzilo Server 5.6.643–5.6.648 and clients 5.6.645+: several Management and Signal

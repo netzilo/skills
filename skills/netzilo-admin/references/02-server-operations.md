@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 104777
+chars: 113098
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -55,7 +55,7 @@ sections:
   chars: 884
 - id: '16'
   title: Answers to the architecture questions customers ask
-  chars: 2958
+  chars: 3073
 - id: '17'
   title: Migrating the database engine
   chars: 1191
@@ -70,7 +70,7 @@ sections:
   chars: 2487
 - id: '21'
   title: Several Management and Signal replicas (multi-pod)
-  chars: 11923
+  chars: 20129
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -1530,8 +1530,9 @@ from backup and restore to a new host, not from live failover. On Kubernetes (Op
 Management 5.6.643 (use 5.6.648 or later): peer streams, sign-in flows, support commands
 and the account cache are shared through Redis, background jobs run once through Postgres
 locks, and a replica can die or restart without devices losing their place (§21). The
-shipped charts and the Terraform module still deploy **one replica** of each; more is an
-explicit configuration (§21.3). Zitadel, the clientless gateway, the reverse proxy and the
+charts and the Terraform module's `envs/onprem` deploy **one replica** of each; the
+module's `envs/autoscale` runs them under HorizontalPodAutoscalers (§21.4). Several
+replicas buy availability, not speed for one large account (§21.8). Zitadel, the clientless gateway, the reverse proxy and the
 relay stay single-replica (their sessions live in memory). Postgres can have replicas
 (`53-openshift-install.md` §6.4). Say this directly: the question is asked in most
 enterprise reviews and a vague answer invites a follow-up. Routing-peer high availability
@@ -1707,7 +1708,14 @@ The `redis` engine can be set only in the file: `NETZILO_STORE_ENGINE` accepts `
 | `NB_DISABLE_PEER_BROADCASTS` | `true` (the default when unset; the chart sets it) | devices pull changes through their periodic sync; a broadcast would reach only streams on the pod that made the change |
 | `NB_SYNC_MAX_CONCURRENT` / `NB_SYNC_JITTER_MS` | chart: `100` / `1000` (code default 60 / 0) | per pod; logins are not counted (since 5.6.648) |
 
-**Helm charts.** `net-management` and `net-signal` have a `replicas` value (default `1`).
+**Helm charts.** `net-management`, `net-signal`, `net-dashboard`, `net-zitadel` and
+`net-support-worker` have a `replicas` value (default `1`). Under a HorizontalPodAutoscaler
+set it to `null`: the chart then writes no `replicas` field, so a later `helm upgrade` (and
+every `terraform apply`) keeps the autoscaler's count. A fixed number, or a chart from
+before this change, resets the Deployment to that number on every upgrade, under load
+included. Switching an existing release to `null` resets it once, at that upgrade; the
+autoscaler restores its minimum within seconds.
+
 Helm replaces lists whole: an `extraEnv` given in another values file **replaces** the
 chart's list (`NB_USE_SELECTIVE_QUERIES`, `NB_USE_REQUEST_BUFFERING=false`,
 `NB_DISABLE_PEER_BROADCASTS`, `NB_SYNC_*`, …), so repeat the full list and add
@@ -1716,31 +1724,104 @@ chart's list (`NB_USE_SELECTIVE_QUERIES`, `NB_USE_REQUEST_BUFFERING=false`,
 rendering **fails** with `net-signal: more than one replica needs redis.password` when
 `replicas` > 1 and no password is set. Outside the chart, Signal takes `--redis-url` or
 `NZ_SIGNAL_REDIS_URL` (`redis://[:password@]host:port[/db]`, `rediss://` for TLS; empty =
-one instance). The OpenShift overlay pins `replicas: 1` and the Terraform module has **no
-replicas input**: raising it there is a module change, coordinated with Netzilo.
+one instance). The Terraform module's `envs/onprem` deploys one replica of each; its
+`envs/autoscale` does everything in this section (§21.4).
+
+**Postgres connections.** Every Management pod opens up to `NETBIRD_DB_MAX_OPEN_CONNS`
+connections (50 when unset; `NETBIRD_DB_MAX_IDLE_CONNS` 25) and every Zitadel pod up to 20.
+At the most replicas they must fit under the server's `max_connections` (the module's
+CloudNativePG cluster: 300 unless set), with some left for jobs and administration. Size
+the pool per pod as `(max_connections − 20 × Zitadel max − 30) / Management max`. Management
+logs `High DB connection pool utilization: 100.0% (N/N connections in use)` when its pool
+is the limit.
 
 **Pods.** Give `terminationGracePeriodSeconds` at least 30: a stopping Management refuses
 new requests (gRPC `Unavailable`, HTTP 503 `the server is stopping`), lets in-flight ones
-finish for up to 20 s, applies queued JWT group syncs, then flushes its write queue.
-Requests without a CPU limit (`management_resources` default: requests 2 CPU / 2 GiB,
-memory limit 8 GiB). A HorizontalPodAutoscaler scales on usage **relative to requests**, and
-the cluster autoscaler adds nodes only for pods whose requests do not fit: requests far
-below real use mean pods crowd one node and no node is ever added. Postgres (CloudNativePG)
-needs requests too, or a busy node starves it.
+finish for up to 20 s, applies queued JWT group syncs, then flushes its write queue. Give
+every autoscaled pod requests close to what it really uses, and no CPU limit on
+Management. A HorizontalPodAutoscaler scales on usage **relative to requests**, and the
+node autoscaler adds a node only for pods whose requests fit nowhere: requests below real
+use let pods crowd one node until the kubelet evicts them for memory, and no node is ever
+added. A Management pod without L1 holds 2–3.5 GiB under a registration burst in a
+3,000-device account: request 4 GiB (2 CPU). A Management request larger than one node can
+hold leaves the pod pending for good (`didn't trigger scale-up: … Insufficient memory`):
+pick nodes larger than the biggest request. Postgres (CloudNativePG) and Redis need
+requests too (below).
 
-### 21.4 Load balancer and ingress
+**Redis.** Without L1 every Management pod reads the account's whole entry from Redis each
+time the account changes, and the replies waiting to be sent count against Redis's memory.
+With several pods and a large account (an entry of several MB) that is gigabytes: an
+in-cluster Redis limited to 1 GiB is OOM-killed, and Management pods that start meanwhile
+exit with `failed creating Store: … redis connection failed: … connection refused`. Give
+the in-cluster Redis 2 GiB requested and 6 GiB as its limit, or use a managed Redis sized
+the same way. `redis-cli info memory`: `mem_clients_normal` is the reply buffers.
+
+### 21.4 The autoscaling Terraform environment (`envs/autoscale`)
+
+The Netzilo Terraform module (`53` §7) has a second environment, `envs/autoscale`, beside
+`envs/onprem`: the same modules, charts and inputs, plus autoscaling. It is a separate
+install with its own state (`tfstate-default-netzilo-autoscale`); it is not a switch on
+an existing `envs/onprem` install. It runs on OpenShift and, with `openshift = false`, on
+other Kubernetes (AKS, EKS, GKE, DigitalOcean, k3s).
+
+| Deployment | Autoscaled by | Default range (CPU target) |
+|---|---|---|
+| Management | HPA + PodDisruptionBudget (one pod at a time) | 2–8 (70%) |
+| Signal | same | 2–6 (70%) |
+| Dashboard | same | 2–4 (70%) |
+| Zitadel | same | 2–4 (70%) |
+| AI Assistant worker | same | 1–3 (70%) |
+| ingress-nginx controller | its chart's own HPA and disruption budget | 2–6 (70%) |
+| Clientless gateway, reverse proxy, TURN, Redis | — (sessions in memory: one replica) | 1 |
+
+What it sets for you: `replicas: null` on the autoscaled charts, Management's full
+environment with `NB_DISABLE_L1_CACHE=true` and a per-pod Postgres pool derived from
+`postgres_max_connections` (the apply stops if fewer than 10 connections per pod remain),
+Signal on the install's Redis, requests for every autoscaled pod, Postgres and Redis,
+ingress probes with a 5 s timeout, and an ingress shutdown grace period (§21.5).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `management_autoscaling`, `signal_autoscaling`, `dashboard_autoscaling`, `zitadel_autoscaling`, `support_worker_autoscaling`, `ingress_autoscaling` | ranges above | `{ min, max, cpu }`: replicas and the CPU percent of the pods' requests the autoscaler aims at |
+| `scale_down_stabilization_seconds` | `300` | load must stay low this long before a pod goes; then one pod a minute |
+| `management_resources` | requests 2 CPU / 4 GiB, limit 8 GiB memory | no CPU limit |
+| `signal_resources`, `dashboard_resources`, `zitadel_resources`, `support_worker_resources`, `ingress_resources` | 250m/256Mi, 100m/128Mi, 500m/512Mi, 100m/256Mi, 500m/512Mi | per pod |
+| `redis_resources` | requests 1 CPU / 2 GiB, limit 6 GiB | in-cluster Redis |
+| `postgres_resources`, `postgres_max_connections` | requests 1 CPU / 2 GiB; `400` | operator mode sets both on the CloudNativePG cluster; external mode: state what the server allows |
+| `ingress_probe_timeout_seconds`, `ingress_shutdown_grace_seconds` | `5`, `15` | §21.5 |
+| `install_metrics_server`, `metrics_server_args` | `false`, `[]` | the autoscalers read CPU from metrics-server; install it where the cluster has none (`["--kubelet-insecure-tls", "--kubelet-preferred-address-types=InternalIP"]` on clusters whose kubelets serve self-signed certificates) |
+| `extra_values` | `{}` | more values per Netzilo release (`management`, `signal`, …), passed last |
+
+The cluster's own node autoscaler adds and removes nodes (OpenShift: a
+MachineAutoscaler; managed clusters: the node pool's autoscaling); the environment does not
+create nodes. **DigitalOcean Kubernetes** has no metrics-server and forbids deleting RBAC
+objects named `system:*`, which the metrics-server chart creates: install DigitalOcean's
+own metrics-server, or before `terraform destroy` run
+`terraform state rm 'module.autoscaling.helm_release.metrics_server[0]'`. On cloud load
+balancers that cannot share an address, the clientless gateway's Service gets an address
+of its own: give it a DNS name on the certificate and set each account's clientless proxy
+address to it (`43` §3).
+
+### 21.5 Load balancer and ingress
 
 - **No session affinity** for Management or Signal: every request and unary gRPC call may
   go to any pod; a Sync stream stays on the pod it opened on until it ends.
 - Long-lived gRPC streams: no stream idle timeout (the chart's ingress sets
   `proxy-read-timeout`/`proxy-send-timeout` 86400).
-- The ingress carries all signal traffic too. In a 2,000-client test (1,500 new devices
-  with ~200 team peers each) signal exchanges peaked near 1,270 requests per second through
-  one ingress-nginx pod, whose 1-second liveness probe then failed and Kubernetes
-  restarted it: dashboard and API went down with it. Run at least two ingress controller
-  replicas with resource requests and a liveness timeout of several seconds.
+- The ingress carries all signal traffic too, and a reconnect burst is mostly signal
+  exchanges. One ingress-nginx pod with its default 1-second liveness probe is restarted
+  by the kubelet under such a burst, taking the dashboard and API down with it: run at
+  least two controller replicas with requests and a probe timeout of several seconds.
+- **Shutdown grace.** A controller pod being removed (scale-down, node drain, rollout)
+  stops accepting at once, while its endpoint is still in other nodes' Service routing for
+  a few seconds: new connections reaching it are refused. ingress-nginx's
+  `--shutdown-grace-period=15` (chart `controller.extraArgs`) keeps it serving meanwhile;
+  with an autoscaled ingress that happens at every scale-down.
+- **Streams are not rebalanced.** A device's stream stays on the pod it opened on. Pods
+  added by a scale-up receive only new connections; after a burst the first pods can hold
+  most devices. A removed or failed pod's devices reconnect, spread over the others.
 
-### 21.5 Checking a multi-replica deployment
+### 21.6 Checking a multi-replica deployment
 
 ```bash
 # every management pod: store, cache mode and shared streams
@@ -1749,34 +1830,54 @@ kubectl logs deploy/net-management --all-containers --prefix | grep -E 'RedisSto
 #   peer streams are shared with other management instances (instance <id>)
 # every signal pod
 kubectl logs deploy/net-signal --prefix | grep 'delivering messages between signal instances through redis'
-# connected devices as the cluster sees them (one key per connected device)
-redis-cli --scan --pattern 'nb:peer:owner:*' | wc -l
+# autoscalers: TARGETS must show a percentage, not <unknown> (no metrics-server)
+kubectl get hpa -A
+# connected devices as the cluster sees them, per Management instance
+redis-cli --scan --pattern 'nb:peer:owner:*' | xargs -r -n 500 redis-cli mget | sort | uniq -c
 ```
 
-Functional check: delete a test device in the dashboard while it is connected (the API
-call lands on any pod); it must disconnect within seconds whichever pod holds it.
+Functional checks: delete a test device in the dashboard while it is connected (the API
+call lands on any pod); it must disconnect within seconds whichever pod holds it. Delete
+the Management pod holding the most devices: they reconnect to the others within seconds
+and a client's tunnels stay up. Two clients registered on different Signal pods connect to
+each other.
 
-### 21.6 Behaviour when something fails
+### 21.7 Behaviour when something fails
 
 | Event | Behaviour |
 |---|---|
 | A Management pod is killed | its devices reconnect to other pods within seconds; the dashboard may show them connected for up to 90 s (owner record TTL). A write it held a lock for blocks that account's writers for up to 15 s |
-| Rolling restart | each pod drains for up to 20 s; devices move to the remaining pods |
-| Redis unreachable | **writes wait** until Redis is back (admin changes and registrations stall; ERROR `waiting for Redis to take the cluster lock …` on the first attempt and every 30th); reads fall back to Postgres; ephemeral clean-up deletes nothing; a pod cannot start |
+| Rolling restart or scale-down | each pod drains for up to 20 s; its devices move to the remaining pods |
+| A Signal pod is killed | its clients reconnect to another Signal pod; existing tunnels stay up, new ones are signalled through the other pods |
+| Redis unreachable or OOM-killed | **writes wait** until Redis is back (admin changes and registrations stall; ERROR `waiting for Redis to take the cluster lock …` on the first attempt and every 30th); reads fall back to Postgres; ephemeral clean-up deletes nothing; a pod cannot start |
 | Redis loses its data (`FLUSHALL`, restart without persistence) | rebuilt from Postgres; nothing is lost |
 | Signal's Redis unreachable | each signal pod serves only its own devices (ERROR `signal: redis at … is not reachable …, retrying every …`), back with `…is reachable again` |
+| A node runs out of memory | the kubelet evicts pods (`ContainerStatusUnknown`, `Evicted`); devices see 502s and reconnects. Requests below real use are the cause (§21.3) |
 | Rolling update with L1 left on | another pod may serve an account up to 5 minutes old; writes remain correct |
 
-### 21.7 Cost of running without L1
+### 21.8 What several replicas buy, and what they cost
 
-Without L1 each read checks the account's version in Redis and decodes the entry when it
-changed. That is cheap for one account at rest (a 5,000-peer read fell from 102 ms to
-1.7 ms with the decoded-copy reuse) but costs CPU on busy accounts: an autoscaled test with
-L1 off reached 8 pods using about 7.7 cores at about 1,300 connected peers, where one pod
-with L1 served 2,000 connected clients of one account. Add replicas for availability, and
-expect more total CPU than a single pod with L1.
+Several Management pods give **availability**: a pod, a node or a rollout can fail without
+the server going down, and load from **many accounts** spreads over the pods. They do not
+make **one large account** faster. Without L1 each pod reads and decodes the account from
+Redis whenever it changed, and every pod's writes to one account (status flushes, admin
+changes, registrations) take the same cluster lock, so with many pods and a busy account
+writers queue: admin changes can fail with HTTP 500 after 5 s
+(`failed to acquire distributed lock: distributed lock busy: lock:account:<id> not acquired
+within 5s`) and API reads slow down, while one pod with L1 serves the same account with
+lower latency and no failed writes. What follows from it:
 
-### 21.8 Log lines specific to several replicas
+- Size for availability: Management `min = 2`, and a maximum the account sizes justify.
+  Fewer, larger pods are not better: per-pod CPU then becomes the limit.
+- A single tenant with thousands of devices: expect admin changes to be slower under a
+  device burst than on one L1 pod; retry a 500 from a write. A customer whose priority is
+  one large account's latency rather than surviving a pod failure can stay on one replica
+  with L1 (`envs/onprem`).
+- Many tenants (MSP): the per-account lock is per account, so pods add capacity.
+- Total CPU and memory are higher than one L1 pod's at the same load; Redis needs the
+  memory of §21.3.
+
+### 21.9 Log lines specific to several replicas
 
 | Line | Level | Meaning |
 |---|---|---|
@@ -1788,7 +1889,10 @@ expect more total CPU than a single pod with L1.
 | `failed to pass support command result <id> to the other instances` | WARN | the answer could not be published; the caller times out |
 | `mcp oauth: shared sign-in store: …` | ERROR | Redis refused an MCP sign-in record; the user sees `the sign-in could not be recorded; try again` |
 | `job <name>: another management instance is running it, skipping` | INFO | normal on every pod but one |
+| `distributed lock busy: lock:account:<id> not acquired within 5s` (in `got an unhandled error` / a 500 to the API caller) | ERROR | an admin write waited 5 s for the account's lock held by other pods' writers (§21.8); retry |
+| `status flush: could not write account <id> to redis, keeping its patches pending: distributed lock busy …` | WARN (once a minute) | status flushes of several pods competing for one account's lock; they retry |
 | `distributed lock <key> was lost while held` | ERROR | a holder stalled past the 15-second lock lifetime (CPU starvation, Redis outage) |
 | `still waiting for the cluster lock <key>: …` | WARN | an account's writer has waited over 60 s for another pod's writer |
+| `High DB connection pool utilization: 100.0% (N/N connections in use)` | WARN | the pod's Postgres pool is full (§21.3) |
 | `gRPC streams still ending after 20s` / `stopping with N request(s) still being served` | WARN | the pod stopped before everything drained; raise the grace period |
 | `write-behind: account <id> still has N queued saves after …; serving this read from the database without caching it` | WARN | a reload found unflushed saves of that account; benign unless constant |

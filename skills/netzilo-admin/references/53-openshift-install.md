@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 52370
+chars: 55861
 sections:
 - id: '1'
   title: What gets deployed
-  chars: 3161
+  chars: 3415
 - id: '2'
   title: What you need before starting
   chars: 3272
@@ -28,7 +28,7 @@ sections:
   chars: 23214
 - id: '7'
   title: Install with the Terraform module
-  chars: 3142
+  chars: 4456
 - id: '8'
   title: Verify — every gate must pass
   chars: 2933
@@ -37,7 +37,7 @@ sections:
   chars: 1302
 - id: '10'
   title: Pitfalls and remedies
-  chars: 6141
+  chars: 8064
 - id: '11'
   title: Reporting template
   chars: 609
@@ -87,17 +87,20 @@ overlay first and the install's own values file second; without the overlay the 
 refused by OpenShift (§10).
 
 **One replica of each Netzilo component by default.** The charts, the OpenShift overlay
-and the Terraform module deploy Management, Signal, Zitadel, the gateway, the reverse
-proxy and the relay as one pod each. **Management (5.6.648 or later) and Signal can run
-as several replicas**: they share device streams, sign-ins and the account cache through
-the Redis of §6.5 and need no session affinity. That is an explicit change, not a value to
-raise on its own: `NB_DISABLE_L1_CACHE=true` in Management's full `extraEnv` list,
-`redis.password` for Signal (the chart refuses more than one Signal replica without it),
-a termination grace period of at least 30 s, and the ingress sized for it; the Terraform
-module has no replicas input (`02-server-operations.md` §21). Zitadel, the gateway, the
-reverse proxy and the relay keep sessions in memory and stay at one replica. Resilience
-otherwise comes from OpenShift restarting the pod, a Postgres with replicas (§6.4
-`instances`) and backups (§9.3).
+and the Terraform module's `envs/onprem` deploy Management, Signal, Zitadel, the gateway,
+the reverse proxy and the relay as one pod each. **Management (5.6.648 or later), Signal,
+the dashboard, Zitadel, the AI Assistant worker and the ingress controller can run as
+several replicas under HorizontalPodAutoscalers**: the module's `envs/autoscale` installs
+that (§7.1). Management and Signal share device streams, sign-ins and the account cache
+through the Redis of §6.5 and need no session affinity. With Helm alone it is an explicit
+change, not a value to raise on its own: `replicas: null` on each autoscaled chart,
+`NB_DISABLE_L1_CACHE=true` in Management's full `extraEnv` list, `redis.password` for
+Signal (the chart refuses more than one Signal replica without it), requests on every pod,
+and the ingress sized for it (`02-server-operations.md` §21). The gateway, the reverse
+proxy, TURN and Redis keep sessions in memory and stay at one replica. Several replicas buy
+availability, not speed for one large account (`02` §21.8). Resilience otherwise comes
+from OpenShift restarting the pod, a Postgres with replicas (§6.4 `instances`) and
+backups (§9.3).
 
 **Not included:** monitoring (use OpenShift's own), Netzilo's documentation site, the AI
 Gateway (`27-ai-gateway.md`).
@@ -814,6 +817,27 @@ and holds every generated secret: protect it like `secrets.env`. A second `terra
 right after the apply must say `No changes`; anything else is §10's "plan wants to change
 the namespace" or a value the customer edited by hand.
 
+### 7.1 The autoscaling environment (`envs/autoscale`)
+
+`envs/autoscale` beside `envs/onprem` takes every variable of the table above, installs the
+same charts, and runs Management, Signal, the dashboard, Zitadel, the AI Assistant worker
+and the ingress controller under HorizontalPodAutoscalers with disruption budgets
+(`02-server-operations.md` §21.4 has its variables, defaults and what it sets). The same
+commands, in `envs/autoscale`; its state is `tfstate-default-netzilo-autoscale`, so it is a
+new install, not a change to an `envs/onprem` one. Before the apply:
+
+- The cluster's node autoscaler is on (OpenShift: a `ClusterAutoscaler` and a
+  `MachineAutoscaler` per MachineSet), and the nodes are larger than the biggest request
+  (Management: 2 CPU / 4 GiB by default).
+- metrics-server answers (`oc get apiservice v1beta1.metrics.k8s.io`; OpenShift has it).
+  Otherwise `install_metrics_server = true`.
+- With an external Postgres, `postgres_max_connections` is what the server allows; the
+  apply refuses a budget that leaves a Management pod fewer than 10 connections.
+- Not OpenShift: `openshift = false` and the cluster's `storage_class`.
+
+After the apply, gate 1 of §8 shows two pods for each autoscaled component, and
+`oc get hpa -A` shows a CPU percentage for each autoscaler (not `<unknown>`).
+
 ## 8. Verify — every gate must pass
 
 ```bash
@@ -913,8 +937,16 @@ are destructive: get an explicit "yes" first.
 | TURN over UDP hangs behind an external load balancer; TCP works | the UDP virtual server does not return the relay's answers | pass responses back (§5.1) |
 | Terraform: every `plan` wants to change `annotations` on the namespaces | an older module without `ignore_changes`; applying it strips OpenShift's `openshift.io/sa.scc.*` annotations and breaks pod admission | update the module; never apply that change |
 | Terraform: a local chart's change is not deployed | Helm only re-renders a local chart when its version or values change | bump the chart's `version` |
-| Second replica of Management or Signal: devices on different pods cannot connect to each other, a deleted device stays connected, or the dashboard shows changes minutes late | Management older than 5.6.643; Signal without Redis (`redis.password` unset); or Management with L1 on (`NB_DISABLE_L1_CACHE` missing, often because a custom `extraEnv` replaced the chart's list) | upgrade to 5.6.648+, configure as `02-server-operations.md` §21, or go back to one replica (§1) |
-| Ingress controller restarting under load; dashboard and API go down while devices reconnect | one ingress-nginx pod carries all management and signal traffic and its liveness probe (1 s timeout) fails under a reconnect burst | two or more controller replicas with resource requests and a liveness timeout of several seconds (`02` §21.4) |
+| Second replica of Management or Signal: devices on different pods cannot connect to each other, a deleted device stays connected, or the dashboard shows changes minutes late | Management older than 5.6.643; Signal without Redis (`redis.password` unset); or Management with L1 on (`NB_DISABLE_L1_CACHE` missing, often because a custom `extraEnv` replaced the chart's list) | upgrade to 5.6.648+, use `envs/autoscale` or configure as `02-server-operations.md` §21, or go back to one replica (§1) |
+| Several Management replicas: admin changes return 500 under a device burst; API reads slow | every pod's writes to one large account take one lock (`… lock:account:<id> not acquired within 5s`) | expected under heavy load on one account (`02` §21.8); retry the write. One replica with L1 serves a single large account faster |
+| Autoscaled Deployment drops to 1 replica at every `helm upgrade` / `terraform apply` | its chart writes `replicas:` (a fixed value, or a chart from before the change) | `replicas: null` with the current charts; `envs/autoscale` sets it |
+| `oc get hpa` shows `<unknown>` and nothing scales | no metrics-server, or it cannot reach the kubelets | `install_metrics_server = true` (with `--kubelet-insecure-tls` where kubelets use self-signed certificates) |
+| Pods `Pending` with `didn't trigger scale-up: … Insufficient memory` | a pod's request is larger than any node can hold, or the node pool is at its maximum | larger nodes, or a higher pool maximum (§7.1) |
+| Management pods `Evicted` / `ContainerStatusUnknown`, devices see 502s under load | memory requests below real use packed pods onto one node | requests as in `02` §21.3 (Management 4 GiB without L1) |
+| Management pods crash with `redis connection failed: … connection refused`; Redis `OOMKilled` | in-cluster Redis at a 1 GiB limit, filled by the reply buffers of several pods reading a large account | `redis_resources` (`envs/autoscale` default: 2 GiB requested, 6 GiB limit) |
+| A few connections refused while the ingress scales down | a removed controller stops accepting before its endpoint leaves the routing | `--shutdown-grace-period=15` (`ingress_shutdown_grace_seconds`) |
+| `terraform destroy` fails on `metrics-server` on DigitalOcean Kubernetes | DOKS forbids deleting RBAC named `system:*` | `terraform state rm 'module.autoscaling.helm_release.metrics_server[0]'`, then destroy again |
+| Ingress controller restarting under load; dashboard and API go down while devices reconnect | one ingress-nginx pod carries all management and signal traffic and its liveness probe (1 s timeout) fails under a reconnect burst | two or more controller replicas with resource requests and a liveness timeout of several seconds (`02` §21.5) |
 | Dashboard console: `WebSocket connection to 'ws://localhost:41336/ws' failed`; `/nb-auth` answers `404` in the ingress log | normal: the dashboard looks for a local client, and the sign-in callback is handled in the browser | nothing |
 | Management warns `TrustedPeers are configured to default value` and `TrustedHTTPProxies and TrustedHTTPProxiesCount both are configured` | the same settings as every self-hosted install | nothing |
 
