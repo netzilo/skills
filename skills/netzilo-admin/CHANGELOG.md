@@ -7,6 +7,20 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.25.2 — 2026-12-07
+
+Zitadel's list limits. Patch: correction.
+
+- Zitadel 4 returns at most 100 users from a list request without a limit, so the
+  dashboard showed user IDs instead of names beyond the first 100 users of an account.
+  Both `ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT` and `ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT`
+  must be `0`.
+- SKILL.md rule 14 (new): check both on every install, upgrade or review.
+- `03` §3a (new): symptom, check and fix for Docker and Kubernetes / OpenShift.
+- `02` §5 and §4.10: the settings, and that `--upgrade` and `update zitadel` add them.
+- `53` §6.6 and §9.1: both in `net-zitadel`'s `extraEnv`; add them to an older values file
+  before upgrading.
+
 ## 4.25.1 — 2026-12-07
 
 Management's own address on the allowlist when the customer's proxy is in front. Patch:

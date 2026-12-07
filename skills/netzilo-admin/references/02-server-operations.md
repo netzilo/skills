@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 116915
+chars: 117508
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -19,10 +19,10 @@ sections:
   chars: 1203
 - id: '4'
   title: Upgrading
-  chars: 30258
+  chars: 30590
 - id: '5'
   title: Configuration changes
-  chars: 2833
+  chars: 3094
 - id: '6'
   title: Backup
   chars: 16884
@@ -559,6 +559,11 @@ to date: a route without them gets the two `header_up` lines that set the client
 (`Caddyfile: management routes set the client address` in the output). A server upgraded any
 other way (§4.2–4.3) keeps its Caddyfile: check and fix it with `01-server-install.md` §1.7.
 
+Both `--upgrade` and `update zitadel` also add Zitadel's two list limits to `zitadel.env`
+when they are missing (`zitadel.env: user lists return every user again` in the output).
+A server whose Zitadel was updated any other way must get them by hand
+(`03-server-troubleshooting.md` §3a), or users beyond the first 100 show as IDs.
+
 `<component>` is one of `zitadel`, `management`, `dashboard`, `signal`, `support-worker`,
 `gateway`, `reverse-proxy`. The full form:
 
@@ -767,6 +772,7 @@ cd "$C" && sudo docker compose up -d --force-recreate <service>
 | TURN relay port range | `turnserver.conf` `min-port`/`max-port` (and open the same UDP range) | `coturn` |
 | TURN behind 1:1 NAT (cloud) | `turnserver.conf` add `external-ip=<public-ip>/<private-ip>` | `coturn` |
 | Zitadel DB pool | `zitadel.env` `ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS` etc. | `zitadel` |
+| Zitadel list limits (must stay `0`, or users beyond the first 100 show as IDs: `03-server-troubleshooting.md` §3a) | `zitadel.env` `ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT=0`, `ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT=0` | `zitadel`, then restart `management` |
 | Management DB pool | `docker-compose.yml` management env `NETBIRD_DB_MAX_OPEN_CONNS` (200) / `NETBIRD_DB_MAX_IDLE_CONNS` (100) | `management` |
 | Bind Redis to loopback | `docker-compose.yml` redis `ports: - "127.0.0.1:6379:6379"` | `redis` |
 | Database encryption (turn on, move the key, turn off) | `management.json` `EncryptionConfig`; never by editing alone — follow `52-database-encryption.md` §6, §8.3, §8.4 | `management` |

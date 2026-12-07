@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 55861
+chars: 56515
 sections:
 - id: '1'
   title: What gets deployed
@@ -25,7 +25,7 @@ sections:
   chars: 4769
 - id: '6'
   title: Install with Helm
-  chars: 23214
+  chars: 23344
 - id: '7'
   title: Install with the Terraform module
   chars: 4456
@@ -34,7 +34,7 @@ sections:
   chars: 2933
 - id: '9'
   title: Day-2
-  chars: 1302
+  chars: 1826
 - id: '10'
   title: Pitfalls and remedies
   chars: 8064
@@ -557,6 +557,8 @@ extraEnv:
   - { name: ZITADEL_LOGSTORE_ACCESS_STDOUT_ENABLED, value: "true" }
   - { name: ZITADEL_LOGSTORE_EXECUTION_STDOUT_ENABLED, value: "true" }
   - { name: ZITADEL_SYSTEMDEFAULTS_MULTIFACTORS_OTP_ISSUER, value: "Netzilo" }
+  - { name: ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT, value: "0" }
+  - { name: ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT, value: "0" }
   - { name: ZITADEL_CACHES_CONNECTORS_REDIS_ENABLED, value: "true" }
   - { name: ZITADEL_CACHES_CONNECTORS_REDIS_ADDR, value: "$REDIS_ADDR" }
   - { name: ZITADEL_CACHES_CONNECTORS_REDIS_ENABLETLS, value: "$REDIS_TLS" }
@@ -892,6 +894,13 @@ commands with the **same** values files (`$W`), or `terraform apply` with the ne
 `netzilo_version`. `net-zitadel` and both bootstrap releases upgrade the same way; the
 bootstrap's re-run is a no-op. Never delete `netzilo-idp` or regenerate `secrets.env`:
 a new masterkey makes Zitadel's data unreadable and new client IDs log every user out.
+
+Before the upgrade, check that `net-zitadel`'s `extraEnv` in `$W` carries
+`ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT` and `ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT`, both
+`"0"` (§6.6). A values file written before they were added lacks them; add both, or after
+the upgrade the dashboard shows user IDs instead of names for every user beyond the first
+100 of an account (`03-server-troubleshooting.md` §3a). The Terraform module sets both;
+pull the current module before `terraform apply`. After either path, restart Management.
 
 ### 9.2 Certificate renewal
 

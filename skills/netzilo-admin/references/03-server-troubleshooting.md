@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 34798
+chars: 36958
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -17,6 +17,9 @@ sections:
 - id: '3'
   title: Cannot log in to the dashboard
   chars: 3479
+- id: 3a-the-dashboard-shows-user-ids-instead-of-names
+  title: 3a. The dashboard shows user IDs instead of names
+  chars: 2160
 - id: '4'
   title: Clients cannot connect to the server
   chars: 1882
@@ -159,6 +162,51 @@ Get full logs for the failing service: `docker compose logs --since 30m <service
 | Admin sees plan limits ("Upgrade Plan") on a self-hosted server | tenant not Enterprise and MSP mode not active | `02-server-operations.md` §12.2 |
 | `admin access is not allowed from <address>` for an admin at an allowed address, or every admin at once | the admin access restriction sees a different address: a proxy, load balancer or node address (the client address is lost before Management), or the admin's address changed | run the test in `01-server-install.md` §1.7; fix the proxy chain; to get back in, the operator turns the restriction off (`25-users-groups-and-account-settings.md` §4a) |
 | Activity log or peer locations show addresses that cannot be right (a private address for outside callers, or one a device chose) | the reverse proxy does not set `X-Real-IP` / `X-Forwarded-For` itself on every Management route | `01-server-install.md` §1.7 |
+
+---
+
+## 3a. The dashboard shows user IDs instead of names
+
+**Symptom:** after a Zitadel update, the Users page, peer owners or the activity log show
+user IDs (long numbers) instead of names and e-mails, usually for some users only. The
+users still sign in.
+
+**Cause:** Zitadel 4 answers a list request without a limit with at most 100 users (1000
+on the older API). Management loads each account's users from Zitadel in one list, so it
+knows only the first 100; everyone else is shown by ID. Both list limits must be `0`
+(no limit, as before Zitadel 4).
+
+**Check:** Management's log line `loaded N users for account <id> from IDP` with `N`
+stuck at `100` for an account with more users; and the settings themselves:
+
+| Layout | Check |
+|---|---|
+| Docker (`/opt/netzilo`) | `grep QUERYLIMIT /opt/netzilo/zitadel.env` |
+| Kubernetes / OpenShift | `kubectl -n <namespace> get deploy net-zitadel -o yaml \| grep -A1 QUERYLIMIT` |
+
+Both must print `ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT` and
+`ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT` with the value `0`.
+
+**Fix (Docker):** the one-liner's `--upgrade` and `update zitadel` add both
+(`02-server-operations.md` §4.10). By hand:
+
+```bash
+cd /opt/netzilo
+grep -q '^ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT=' zitadel.env || echo 'ZITADEL_SYSTEMDEFAULTS_DEFAULTQUERYLIMIT=0' >> zitadel.env
+grep -q '^ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT=' zitadel.env || echo 'ZITADEL_SYSTEMDEFAULTS_MAXQUERYLIMIT=0' >> zitadel.env
+docker compose up -d zitadel
+docker compose restart management
+```
+
+**Fix (Kubernetes / OpenShift):** add both to `net-zitadel`'s `extraEnv` in the values
+file the release was installed with (`53-openshift-install.md` §6.6), then `helm upgrade`
+with the same values files, or `terraform apply` with the current Terraform module (it
+sets both). The chart's own default sets both too, but an `extraEnv` list in a values
+file replaces the chart's list, so the values file must carry them. Then restart
+Management: `kubectl -n <namespace> rollout restart deploy/net-management`.
+
+**Verify:** Management logs `loaded N users … from IDP` with the account's real user
+count, and the dashboard shows names again.
 
 ---
 
