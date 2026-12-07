@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 113098
+chars: 116303
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -46,7 +46,7 @@ sections:
   chars: 2828
 - id: '13'
   title: Capacity and sizing
-  chars: 2014
+  chars: 5219
 - id: '14'
   title: Decommission
   chars: 566
@@ -1458,17 +1458,63 @@ the relay by its public address; if relayed peers cannot pass traffic, add
 
 | | Minimum | Recommended |
 |---|---|---|
-| CPU / RAM | 2 vCPU / 4 GB | 2 vCPU / 8 GB (`t3.large`, `Standard_D2s_v5`) |
+| CPU / RAM | 2 vCPU / 4 GB | by concurrent devices, table below |
 | Disk | 40 GB (the AWS and Azure templates create a 30 GB root disk) | 40 GB SSD + monitor `/var/lib/docker` |
-| Peers | "up to a few hundred" on the base size | scale to 4 vCPU / 16 GB (`t3.xlarge`, `Standard_D4s_v5`) beyond that |
 | Redis | 6.0 | Management needs Redis **6.0 or later** (`SET … KEEPTTL`); it no longer uses 6.2-only commands, so Azure Cache for Redis 6.0 works. The compose installs run `redis:latest` |
 
-Measured on Kubernetes (2026-12-06, Management 5.6.648, one pod, L1 on): new devices
-registered at roughly 850–900 per second locally and a burst of 500 real clients all
-registered within 41 s; 2,000 connected real clients in one account kept management
-memory near 0.6 GiB. Registrations arriving together are written in batches (up to 256
-per account per write), so a morning burst no longer queues each registration behind the
-previous one. **Do not set a CPU limit on Management**: under a 2-CPU limit every login of
+**Size by concurrent devices**, not by users or registered devices. A concurrent device is
+a Netzilo client connected at the same moment: a laptop, a phone, a server, a routing
+peer. A user with a laptop and a phone online is two; a user whose devices are all off is
+none; registered devices that are offline cost almost nothing. Count the peak: usually
+the working-day morning, or every device at once after a server restart or upgrade.
+
+| Concurrent devices | Server (everything but Postgres) | Postgres |
+|---|---|---|
+| up to about 1,000 | 2 vCPU / 8 GB | on the same host (the default install) |
+| up to about 3,000 | **4 vCPU / 8 GB** (16 GB with Postgres on the same host) | separate: 2 vCPU / 4 GB |
+| up to about 6,000 | **8 vCPU / 16 GB** | separate: 2 vCPU / 4 GB |
+| more | not measured: ask Netzilo before committing to a size | separate |
+
+What the figures rest on (single-server install, Management 5.6.648, 2026-12-07): devices
+logging in, keeping their update stream and syncing every 30 seconds as desktop clients do
+(phones every 5 minutes), part of them real clients with tunnels, Signal and relays; each
+device allowed to reach about 200 others (teams plus shared servers); two administrators on
+the dashboard; one policy change per run; and every device reconnecting at once. Pass
+meant: every device back within 5 minutes of a full reconnect, steady-state syncs under 2 s
+for 95% of them with no errors, dashboard pages under 3 s, a policy change on every device
+within 60 s.
+
+| Size | Concurrent devices | Full reconnect | Steady sync (95%) | CPU busy in steady state | Memory used | Result |
+|---|---|---|---|---|---|---|
+| 2 vCPU / 4 GB | 3,000 | 2.5 min | 5–20 s | 66%, often 100% | 3.3 of 3.9 GB | too small |
+| 4 vCPU / 8 GB | 3,000 | 32 s | 60 ms | 33% | 2.4 of 7.9 GB | fits |
+| 4 vCPU / 8 GB | 6,000 | 2.7 min | up to 23 s, 0.5% failed | 55%, peaks 99% | 4.6 of 7.9 GB | too small |
+| 8 vCPU / 16 GB | 6,000 | 43 s | 1 s, none failed | 28% | 4.2 of 16 GB | fits |
+
+- **CPU is the limit, not memory.** Management used under 3 GB even in the 6,000-device
+  reconnect; the HTTPS front door (Caddy) takes about a third of the CPU in steady state;
+  Signal, Redis and Zitadel together stay under 0.2 cores. 8 vCPU / 8 GB would serve 6,000
+  as well where a provider sells it.
+- **Postgres is light.** Separate, it averaged under 2% CPU, peaked below 40%, used about
+  1 GB and up to 125 connections at 6,000 devices: 2 vCPU / 4 GB is plenty.
+- **Policies change the cost.** The figures assume each device reaches about 200 others. An
+  account where every device reaches every other (the Default All → All policy left on) costs
+  more per device; size one step up, or restrict the Default policy.
+- **Use full cores.** The tests ran on shared vCPUs; dedicated or newer cores do somewhat
+  better. Avoid burstable instances (`t3`, `B`-series) above about 1,000 devices: a
+  reconnect spends their CPU credits and leaves them throttled.
+- **Cloud sizes:** 2 vCPU / 8 GB = AWS `m6i.large` / `t3.large`, Azure `Standard_D2s_v5`;
+  4 vCPU / 8 GB = AWS `c6i.xlarge`, Azure `Standard_F4s_v2` (or 16 GB: `m6i.xlarge`,
+  `Standard_D4s_v5`); 8 vCPU / 16 GB = AWS `c6i.2xlarge`, Azure `Standard_F8s_v2` (or
+  32 GB: `m6i.2xlarge`, `Standard_D8s_v5`).
+- **On Kubernetes** one Management pod with its cache (L1) follows the same figures with
+  TLS on the ingress controller instead of the host; give the ingress controller its own CPU
+  (§21.5). Several Management replicas add availability, not capacity for one account
+  (§21.8).
+
+Registrations arriving together are written in batches (up to 256 per account per
+write), so a burst of new devices does not queue each registration behind the previous one:
+5,800 new devices registered in about 2.5 minutes on 2 vCPU. **Do not set a CPU limit on Management**: under a 2-CPU limit every login of
 an account queued behind the throttled pod while the node's other cores were idle (the
 Terraform module and the charts now set requests of 2 CPU / 2 GiB, a memory limit of
 8 GiB and no CPU limit). For profiling, `NB_PPROF_ADDR=127.0.0.1:6060` serves Go profiles

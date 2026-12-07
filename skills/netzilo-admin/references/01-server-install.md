@@ -6,20 +6,20 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 36504
+chars: 36953
 sections:
 - id: '0'
   title: What gets installed (all paths)
-  chars: 5876
+  chars: 6120
 - id: '1'
   title: Path A — On-prem / any Linux server (one-liner)
   chars: 9823
 - id: '2'
   title: Path B — AWS Marketplace (CloudFormation)
-  chars: 4401
+  chars: 4517
 - id: '3'
   title: Path C — Azure Marketplace (managed application)
-  chars: 2624
+  chars: 2713
 - id: '4'
   title: Variant — external PostgreSQL
   chars: 1119
@@ -115,9 +115,11 @@ Inputs every path needs:
 | TLS mode | `letsencrypt` (default) or `provided` (fullchain + key). |
 | Published applications domain (optional) | A domain other than the server's, e.g. `apps.<domain>`, with a wildcard `A` record `*.apps.<domain>` at the server; not under `netzilo.network`. Installs the `reverse-proxy` container (`44-published-applications.md` §8). |
 
-Sizing (the same figures as `02-server-operations.md` §13 and the public docs): minimum
-2 vCPU / 4 GB RAM / 40 GB disk; recommended 2 vCPU / 8 GB / 40 GB SSD; beyond a few
-hundred peers 4 vCPU / 16 GB. The installer does not check CPU, memory or disk; a host
+Sizing (`02-server-operations.md` §13), by **concurrent devices** (clients connected at
+the same moment, not users or registered devices): minimum 2 vCPU / 4 GB RAM / 40 GB disk;
+up to about 1,000 concurrent devices 2 vCPU / 8 GB; up to about 3,000 4 vCPU / 8 GB with
+Postgres on its own server (16 GB with Postgres on the host); up to about 6,000 8 vCPU /
+16 GB with Postgres separate. Ask the customer for their peak of devices online at once. The installer does not check CPU, memory or disk; a host
 below 4 GB RAM shows up as Zitadel failing to start (§6).
 
 Firewall inbound (`02-server-operations.md` §11 is the reference): **required** `443/tcp`
@@ -340,7 +342,7 @@ Listing: `https://aws.amazon.com/marketplace/pp/prodview-vf2pu4dhv53bs`. Time 10
 | `NetziloAppsDomain` | optional: the published-applications domain, e.g. `apps.example.com`, with a wildcard `A` record at the Elastic IP (`44-published-applications.md` §8) |
 | `EipAllocationId` | from step 1 |
 | `AdminEmail`, `AdminFirstName`, `AdminLastName`, `AdminPassword` | password ≥12 chars, upper/lower/digit/symbol |
-| `InstanceType` | `t3.large` (default, "up to a few hundred peers"), `t3.xlarge`, `m6i.large`, `m6i.xlarge` |
+| `InstanceType` | `t3.large` (default; up to about 1,000 concurrent devices; burstable), `t3.xlarge`, `m6i.large`, `m6i.xlarge` (up to about 3,000 with Postgres on the host); above that size by `02-server-operations.md` §13 |
 | `KeyName` | optional; SSM Session Manager works without it |
 | `AllowedAdminCidr` | SSH source, e.g. `203.0.113.5/32`; avoid `0.0.0.0/0` |
 | `VpcId`, `SubnetId` | public subnet in the VPC |
@@ -410,7 +412,8 @@ Billing is per named user per hour via Azure Marketplace metering.
 - **Basics:** subscription, resource group, region, domain FQDN, **Published applications
   domain (optional)** (`44-published-applications.md` §8), admin email, first/last
   name, admin password (≥12, complex). Application name and managed resource group.
-- **Virtual machine:** size `Standard_D2s_v5` (recommended) or `Standard_D4s_v5`; OS
+- **Virtual machine:** size `Standard_D2s_v5` (up to about 1,000 concurrent devices) or
+  `Standard_D4s_v5` (up to about 3,000); above that `02-server-operations.md` §13; OS
   username (default `azureuser`); SSH public key or password.
 - **Network & access:** allowed admin source CIDR (default `*`). This restricts **only
   port 22** (the UI text says "SSH/dashboard"; dashboard 80/443 are always public).

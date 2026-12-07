@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 12165
+chars: 12254
 sections:
 - id: step-1-check-the-prerequisites
   title: Step 1 — Check the prerequisites
-  chars: 2314
+  chars: 2403
 - id: step-2-run-the-installer
   title: Step 2 — Run the installer
   chars: 416
@@ -57,8 +57,8 @@ Total time: about **5–10 minutes**.
 | Requirement | Minimum | Recommended |
 |-------------|---------|-------------|
 | Operating system | Ubuntu 22.04 LTS (20.04 / 24.04 also work) | Ubuntu 22.04 LTS |
-| CPU | 2 vCPU | 2 vCPU |
-| Memory | 4 GB RAM | 8 GB RAM |
+| CPU | 2 vCPU | 2 vCPU (up to about 1,000 devices online at once; 4 vCPU up to about 3,000) |
+| Memory | 4 GB RAM | 8 GB RAM (16 GB with 4 vCPU) |
 | Disk | 40 GB | 40 GB SSD |
 | Access | `root` (or a user with `sudo`) | `root` |
 

@@ -7,6 +7,19 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.23.1 — 2026-12-07
+
+Server sizing from load tests, stated in concurrent devices. Patch: corrected guidance.
+
+- `02` §13: size by devices connected at the same moment (not users or registered
+  devices): up to about 1,000 on 2 vCPU / 8 GB, about 3,000 on 4 vCPU / 8 GB and about
+  6,000 on 8 vCPU / 16 GB with Postgres on its own 2 vCPU / 4 GB server; what the figures
+  assume and their pass criteria; CPU is the limit, Postgres is light; full mesh costs
+  more; avoid burstable instances above about 1,000; cloud size names; Kubernetes. Replaces
+  "up to a few hundred peers".
+- `01`, `19`: the same sizes in the install requirements, the AWS `InstanceType` and Azure
+  VM size choices, and the customer handout.
+
 ## 4.23.0 — 2026-12-07
 
 Autoscaling Netzilo Server on Kubernetes: the Terraform module's autoscale environment, and
