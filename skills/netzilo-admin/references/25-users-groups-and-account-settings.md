@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 20466
+chars: 20667
 sections:
 - id: '1'
   title: Roles and visibility
@@ -20,7 +20,7 @@ sections:
   chars: 840
 - id: '4'
   title: Account settings — reference
-  chars: 6432
+  chars: 6633
 - id: '5'
   title: API
   chars: 1615
@@ -171,6 +171,9 @@ key or devices already connected.
   internal API token, keeping the list:
   `curl -X POST https://<domain>/api/internal/tenants/<Tenant ID>/admin-access/disable -H "Authorization: Bearer <InternalAPIToken from management.json>"`
   (the Tenant ID shown under Settings → Tenant; the account ID works too).
+- **Several Management instances:** a change (turning it on or off, the list, the internal
+  disable) can take up to 5 minutes to apply on the other instances, the life of their local
+  account cache.
 - **Depends on the reverse proxy** setting the client address: `01-server-install.md` §1.7.
   Run its test before turning this on.
 
