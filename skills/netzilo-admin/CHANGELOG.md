@@ -7,6 +7,24 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.26.0 — 2026-12-08
+
+Where network maps are computed, and which clients a server admits. Minor: new section.
+
+- `02` §22 (new):
+  - `NB_SERVER_NETWORK_MAP` (Management environment): unset, `true`, `validate`, `enforce`; what
+    each does for clients that take computed maps (5.8 and later) and for older clients; posture
+    decided by Management, sources excluded at destinations, changes at the next periodic sync,
+    "Policies evaluated" recorded by Management, the CPU cost; setting it in Helm and Compose; the
+    client log line that tells which kind of map a device applies;
+  - `MinClientVersion` (`management.json`): refused at login and on the update stream, left out of
+    other devices' maps, still listed, back by itself once upgraded;
+  - what a refused device logs, the Unsupported client refused and Outdated client refused events
+    with their reasons, and the order to roll it out in.
+- `13` §4.8: the three refusal reasons, their codes and what to do.
+- `03` §4: symptom rows for both refusals and for posture changes arriving at the next sync.
+- `30` §1 and `34`: `peer.sync.refused` and `peer.version.refused` (catalogue regenerated).
+
 ## 4.25.2 — 2026-12-07
 
 Zitadel's list limits. Patch: correction.

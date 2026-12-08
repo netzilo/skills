@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 117508
+chars: 124038
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -70,7 +70,10 @@ sections:
   chars: 2487
 - id: '21'
   title: Several Management and Signal replicas (multi-pod)
-  chars: 20129
+  chars: 20130
+- id: '22'
+  title: Where network maps are computed, and which clients are admitted
+  chars: 6529
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -1957,3 +1960,113 @@ lower latency and no failed writes. What follows from it:
 | `High DB connection pool utilization: 100.0% (N/N connections in use)` | WARN | the pod's Postgres pool is full (§21.3) |
 | `gRPC streams still ending after 20s` / `stopping with N request(s) still being served` | WARN | the pod stopped before everything drained; raise the grace period |
 | `write-behind: account <id> still has N queued saves after …; serving this read from the database without caching it` | WARN | a reload found unflushed saves of that account; benign unless constant |
+
+## 22. Where network maps are computed, and which clients are admitted
+
+Every device works from a network map: the peers it may reach, the firewall rules, routes and
+DNS that apply to it. Two Management settings decide **where** that map is computed and **which
+client versions** may connect at all. Both apply to every account on the server.
+
+| Setting | Where | Purpose |
+|---|---|---|
+| `NB_SERVER_NETWORK_MAP` | Management environment | compute network maps, posture checks included, on Management instead of on the device |
+| `MinClientVersion` | `management.json` | refuse clients older than a version |
+
+Both are read at start: change them, then restart Management (every device reconnects).
+
+### 22.1 Server-side network maps (`NB_SERVER_NETWORK_MAP`)
+
+| Value | Clients that take computed maps (5.8 and later) | Older Netzilo clients |
+|---|---|---|
+| unset, `off` | receive the account data they need and compute their own map and posture checks | same |
+| `true` | receive the finished map from Management; posture checks are decided by Management | unchanged: receive account data and compute their own map |
+| `validate` | receive both and compute their own map too, logging whether the two match (troubleshooting only: more data and CPU) | unchanged |
+| `enforce` | as `true` | **refused** until upgraded (§22.3) |
+
+A client says whether it takes computed maps every time it logs in and syncs; Management keeps
+the last answer per device. Stock NetBird clients and other clients that do not calculate their
+own map are refused in every mode.
+
+What changes for devices on computed maps (`true` or `enforce`):
+
+- **Posture checks are decided by Management**, on the state the device reports (OS and client
+  version, location, files, processes, …). A device that fails a policy's posture checks gets
+  nothing from that policy, whatever it runs locally.
+- **Destinations leave out a failing source.** A destination on a computed map does not add a
+  source that fails the posture checks of every policy that would admit it: no tunnel, no inbound
+  rule. This also applies when that source runs an older client.
+- **Less account data on the device.** It no longer receives other groups' members, other users'
+  devices or the posture check definitions.
+- **Changes arrive with the next periodic sync**: about 30 seconds on desktop, 5 minutes on
+  mobile. Posture checks with a time window change at the window's boundaries.
+- **"Policies evaluated" events** (`policy.evaluation`) are recorded by Management, once per
+  change of outcome.
+- **Management does more work.** Plan for roughly twice the Management CPU with many devices and
+  frequent changes; device CPU goes down. Response times are unchanged.
+
+Older clients keep computing their own map and judging their own posture under `true`. A
+destination that runs an older client still adds a source that fails a posture check. To have
+Management decide posture for every device, upgrade the clients, then use `enforce` or
+`MinClientVersion` (§22.2).
+
+Setting it:
+
+- **Helm** (`net-management`): add `NB_SERVER_NETWORK_MAP` to `extraEnv`. Helm replaces lists
+  whole, so repeat the chart's other entries (§21.3).
+- **Docker Compose / installer**: add it to the `management` service's `environment`, then
+  `docker compose up -d management`.
+
+On a device, the client log shows which kind of map it applies:
+
+| Client log line | Meaning |
+|---|---|
+| `Network map from management at serial N: X remote peers, … R routes …` | computed map from Management |
+| `Received raw account data (serial N) - calculating network map locally` | the device computes its own map |
+| `network map parity OK` / `network map parity DIFF: …` | `validate`: both maps compared |
+
+### 22.2 Minimum client version (`MinClientVersion`)
+
+```json
+"MinClientVersion": "5.8.758"
+```
+
+Top level of `management.json`, next to `StoreConfig`. Unset or empty accepts every version. A
+device whose client is older:
+
+- is refused when it **logs in**, and keeps retrying (about every 15 seconds at most), so it is
+  let in by itself once it is upgraded or the minimum is lowered;
+- is refused on its **update stream**: the client stops its tunnels and goes back to logging in;
+- is **left out of every other device's map**: no device keeps a tunnel to it, and routes through
+  it as a routing peer are withdrawn;
+- **still appears** in the Dashboard's peer list, so admins can find and upgrade it;
+- is reported as **Outdated client refused** (§22.3).
+
+A version that cannot be read is refused at login but not left out of other devices' maps. When a
+refused device logs in with a version at or above the minimum, the other devices take it back at
+their next sync.
+
+### 22.3 What a refused device and the admins see
+
+| Situation | The client logs | Activity event |
+|---|---|---|
+| Client does not calculate network maps (stock NetBird) | `client-side network map calculation is required` | Unsupported client refused (`peer.sync.refused`), `reason` `client_side_calculation_required` |
+| `enforce`, client does not take computed maps | `this server computes network maps and requires a client that takes them: upgrade the client` | Unsupported client refused (`peer.sync.refused`), `reason` `computed_network_map_required` |
+| Client below `MinClientVersion` | `client version X is below the minimum version Y this server accepts: upgrade the client` | Outdated client refused (`peer.version.refused`), with `client_version` and `min_version` |
+
+Events carry the device, its client version, OS and the address it connected from. Each device is
+reported at most once an hour per reason (per Management replica with several replicas, §21), so a
+device that keeps retrying does not flood the activity log. Filter on the code to list them:
+`GET /api/events/paginated?code=peer.version.refused`.
+
+### 22.4 Rolling out
+
+1. Upgrade Management. Nothing changes for devices yet.
+2. Set `NB_SERVER_NETWORK_MAP=true` and restart. Devices on clients 5.8 and later move to computed
+   maps; older clients carry on as before. Check that access is what you expect.
+3. Upgrade the clients (installers, MDM, the mobile stores).
+4. Only then make it mandatory: `MinClientVersion` to retire old versions, `enforce` to refuse every
+   client that cannot take a computed map. Turning either on first disconnects the devices that
+   are not upgraded; they show up as the refusal events above.
+
+To go back, unset the setting and restart Management: refused devices reconnect by themselves,
+usually within a minute or two.

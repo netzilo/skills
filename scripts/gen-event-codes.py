@@ -42,6 +42,14 @@ NOTES = {
     "`ice_failed`, `timeout`, `peer_offline`, `signal_unavailable`",
     "peer.tunnel.disconnected": "a tunnel that was up ended (access events v2): `reason`, "
     "`duration_s`",
+    "peer.sync.refused": "Management refused a device's client: `reason` "
+    "`client_side_calculation_required` (a client that does not calculate its network map, "
+    "such as stock NetBird) or `computed_network_map_required` (`NB_SERVER_NETWORK_MAP=enforce` "
+    "and a client that does not take computed maps), `client_version`, `os`; at most once an "
+    "hour per device and reason; `02-server-operations.md` §22",
+    "peer.version.refused": "Management refused a device whose client is older than "
+    "`MinClientVersion`: `client_version`, `min_version`, `os`; at most once an hour per "
+    "device; `02-server-operations.md` §22",
     "peer.access.granted": "older clients; current clients report `policy.evaluation` and "
     "`peer.tunnel.*` instead",
     "peer.access.blocked": "older clients; current clients report a failed posture check in "

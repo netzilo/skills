@@ -7,7 +7,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 76903
+chars: 78283
 sections:
 - id: '1'
   title: Method
@@ -20,7 +20,7 @@ sections:
   chars: 1677
 - id: '4'
   title: The client log
-  chars: 41833
+  chars: 43213
 - id: '5'
   title: The management log
   chars: 24898
@@ -443,6 +443,9 @@ management log, on a line `got an unhandled error: <reason>` at the same second 
 | `the management server, <url>, does not support SSO providers, please update your server or use Setup Keys to login` (client-side text, no `rpc error` prefix) | — | the server does not offer interactive login at all (very old or minimal server) | upgrade the server or enrol with a setup key |
 | `validate access token failed with error: invalid JWT token audience field` (client-side text) | — | the token the identity provider issued does not carry the audience the login flow told the client to expect | identity-provider application configuration vs the server's flow settings (`04` §5.1) |
 | `Connection already in progress...` (from the daemon, no `rpc error`) | — | `netzilo up` was called while the service was already connecting | wait, then `netzilo status`; if it stays there for minutes, restart the service |
+| `client version X is below the minimum version Y this server accepts: upgrade the client` | `FailedPrecondition` at login and on the periodic sync (so: `login backoff cycle failed`); `PermissionDenied` on the update stream (the client stops its tunnels and logs in again) | the server's `MinClientVersion` is above this client's version; the device keeps retrying and is let in once upgraded. Activity shows Outdated client refused (`peer.version.refused`) | upgrade the client, or lower or remove `MinClientVersion` (`02-server-operations.md` §22.2) |
+| `this server computes network maps and requires a client that takes them: upgrade the client` | `FailedPrecondition` at login and on the periodic sync; `PermissionDenied` on the update stream | the server runs `NB_SERVER_NETWORK_MAP=enforce` and this client cannot take a computed network map. Activity: Unsupported client refused, `reason` `computed_network_map_required` | upgrade the client (5.8 or later), or switch the server to `NB_SERVER_NETWORK_MAP=true` (`02` §22.1) |
+| `client-side network map calculation is required` | `FailedPrecondition` on the update stream | a client that does not calculate network maps (stock NetBird) tried to sync; such clients are refused on every server setting. Activity: Unsupported client refused, `reason` `client_side_calculation_required` | install the Netzilo client (`05`) |
 | `failed handling request` | `Internal` | an untranslated server error | read `got an unhandled error: <reason>` in the management log at that second, then use this table on the inner reason |
 
 Some reasons reach the client **only** in this last form. Whenever the desc is

@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 36958
+chars: 37925
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -22,7 +22,7 @@ sections:
   chars: 2160
 - id: '4'
   title: Clients cannot connect to the server
-  chars: 1882
+  chars: 2849
 - id: 4a-signal-and-relay-stun-turn-dedicated
   title: 4a. Signal and relay (STUN/TURN) — dedicated diagnosis
   chars: 9109
@@ -221,6 +221,9 @@ count, and the dashboard shows names again.
 | `peer is not registered` for all clients after a restore | restored DB is older than the peers' registrations | re-enrol the affected peers |
 | Setup keys rejected: `setup key is invalid` | key expired/revoked/over limit in Dashboard → Setup Keys | new key |
 | Peers connect but cannot see each other | policies (`08-network-administration.md` §4); the shipped compose sets `NB_DISABLE_PEER_BROADCASTS=true` on management, so clients pull updates every ~30 s | wait 30 s or `netzilo refresh` on the client |
+| Client keeps retrying with `client version X is below the minimum version Y this server accepts` | Activity: Outdated client refused (`peer.version.refused`); `MinClientVersion` in `management.json` | upgrade the client, or lower or remove `MinClientVersion` and restart management (`02-server-operations.md` §22.2) |
+| Client refused with `this server computes network maps and requires a client that takes them` | Activity: Unsupported client refused, `reason` `computed_network_map_required`; management runs `NB_SERVER_NETWORK_MAP=enforce` | upgrade the client (5.8 or later), or set `NB_SERVER_NETWORK_MAP=true` (older clients then compute their own maps) and restart management (`02` §22.1) |
+| Policy or posture check change takes up to 30 s (desktop) or 5 min (mobile) to apply | management computes maps (`NB_SERVER_NETWORK_MAP=true`/`enforce`): changes arrive with the device's next periodic sync | wait, or `netzilo refresh` on the client (`02` §22.1) |
 | gRPC works only on port 33073 for old clients | management also listens on legacy 33073 internally, but Caddy exposes only 443 | clients must use `https://<domain>` (443) |
 
 ---
