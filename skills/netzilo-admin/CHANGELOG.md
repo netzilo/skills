@@ -7,6 +7,41 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.27.0 — 2026-12-08
+
+Client Attestation, the device's key in `config.json`, and where every event came from. Minor:
+new runbook and sections.
+
+- `56-client-attestation.md` (new): `ClientAttestation` `off`, `report`, `enforce` and
+  `ClientAttestationRevokedKeys` in `management.json`; what each setting does to a device; the
+  peer's **Attestation** status (Valid, Missing, Revoked, Invalid, Not checked), recorded under
+  every setting; the Client attestation failed event (`peer.attestation.failed`) and its
+  reasons; rolling out, revoking a key, diagnosis.
+- `02` §22: Client Attestation among the admission settings, its refusal row and rollout.
+  §23 (new): every `management.json` key, including `ClientAuthorizationFlow.SessionFlow` (off
+  by default).
+- `05` §6: `NZ_CONFIG_KEY`, a container's device id (one random value per container, kept with
+  its volume), in both `docker run` commands and the Kubernetes example; the dashboard's
+  Docker command generates one. §10.1 (new): since 5.8.801 the WireGuard key in `config.json`
+  is encrypted to the device's hardware; upgrade, copied or restored files, unreadable serials,
+  board swaps, downgrades.
+- `07` §2: the attestation refusal and both config key messages. §7, `22` §6: STUN/TURN
+  "context deadline exceeded" behind an exit node on clients before 5.8.800; since 5.8.800
+  every control socket is pinned to the physical interface on macOS and Windows;
+  `NB_USE_LEGACY_ROUTING`.
+- `24`: the peer page's **Attestation** row and the peers API `attestation` field; setup key
+  **Renew** (new key from the old one's settings, old key revoked, Workspace profiles moved,
+  the new key shown once) and `POST /api/setup-keys/{id}/renew`; new peer after a disk image
+  or board swap.
+- `30` §1: `real_ip` with its location on every event recorded from a request (admin, device,
+  refusal, failed peer login) or about a peer (its last address), and on access flows; rows
+  end with "from `<ip>` `<location>`"; SIEM change: failed peer logins carry `real_ip` instead
+  of `peer_ip`; "Policies for peer … were evaluated", with the `peer` field, also from
+  Management.
+- `13` §4.8, `03` §4: the attestation refusal and the "no attestation key" server build.
+- `34`: `peer.attestation.failed`; `real_ip` on failed logins; `peer` on policy evaluations
+  (catalogue regenerated).
+
 ## 4.26.0 — 2026-12-08
 
 Where network maps are computed, and which clients a server admits. Minor: new section.

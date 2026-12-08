@@ -320,5 +320,10 @@
     "requires": [
       "server-shell"
     ]
+  },
+  "56-client-attestation.md": {
+    "requires": [
+      "server-shell"
+    ]
   }
 }

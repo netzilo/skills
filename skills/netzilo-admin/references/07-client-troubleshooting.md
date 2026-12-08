@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 34688
+chars: 37139
 sections:
 - id: '1'
   title: CLI cannot talk to the daemon
   chars: 1085
 - id: '2'
   title: Not logged in / cannot log in
-  chars: 5723
+  chars: 7202
 - id: '3'
   title: Connected to management but peers unreachable
   chars: 2949
@@ -28,7 +28,7 @@ sections:
   chars: 2976
 - id: '7'
   title: Routes and exit nodes
-  chars: 1505
+  chars: 2477
 - id: '8'
   title: SSH
   chars: 556
@@ -142,6 +142,9 @@ server-side event it pairs with, and which side owns the fix.
 | `authentication timeout after N seconds` / `waiting for browser login failed` | user did not finish the browser login | run `netzilo up` again and complete login promptly |
 | `sso user code is invalid` / `oauth flow is not initialized` | stale flow | rerun `netzilo up` |
 | `user is blocked` | account admin blocked the user | unblock in Team → Users |
+| `client attestation failed: this server accepts only attested Netzilo clients, upgrade the client` | the server runs `ClientAttestation` `enforce` and this client's attestation failed: a client older than 5.8.800, a build that is not a Netzilo release, a revoked key, or a device clock more than 15 minutes off | install the current release client and check the device clock; the Activity event **Client attestation failed** names the reason (`56-client-attestation.md` §7) |
+| `the WireGuard key in the config is encrypted to this device's hardware, which cannot be read now` (the service does not start) | 5.8.801+: the key in `config.json` is encrypted to the hardware serials and they could not be read this time (firmware fault, a permission problem on `/sys/class/dmi` or SMBIOS) | fix the fault and restart the service; the file is left as it was, so the device keeps its identity. Never delete `config.json` for this (that re-enrolls the device) (`05` §10.1) |
+| `the WireGuard key in the config was encrypted on another device: starting with a new key; enroll this device again`, then `NeedsLogin` | 5.8.801+: `config.json` came from another device (copied, a restored image, a cloned VM with other serials), the motherboard was replaced, or a container runs with a different `NZ_CONFIG_KEY` than before | enroll the device (`netzilo up --setup-key …` or SSO) and delete the old peer if it is gone; a container: keep its `NZ_CONFIG_KEY` across recreations (`05` §6) |
 | `maximum number of personal peers reached` | Free-plan peer limit (100) | remove peers or upgrade |
 | `user does not belong to any of the allowed JWT groups` | Settings → Groups → "JWT allow group" excludes this user | fix IdP group membership or the setting |
 | Browser shows Zitadel error after SSO redirect | see `04-identity-and-sso.md` §5 | |
@@ -252,6 +255,7 @@ passes names to it (`socks5h://127.0.0.1:<port>`, not `socks5://`).
 | Exit node: no Internet | IPv6 is blocked by design (no `::/0`); add a DNS server without match domains to the same distribution group; check the exit node's own egress |
 | Log `This agent version: <v>, doesn't support default routes, received <prefix>, skipping this prefix` | the client received a very wide prefix (`/7` or wider, including `0.0.0.0/0`) and refused to install it: either the client is too old for exit nodes, or it runs with `NB_DISABLE_CUSTOM_ROUTING=true` in its service environment | upgrade the client, or remove the variable (both need a service restart, which on clients before 5.6.645 logs the device out — `06-client-cli-reference.md` **Service safety**) |
 | Exit node on Linux client fails with sysctl error | see §5 `NB_USE_LEGACY_ROUTING` |
+| With an exit node (or a route covering the STUN/TURN or DNS servers) on: `[stun:…] is Unavailable, reason: stun request: context deadline exceeded`, relays flapping, slow management reconnects | the client's own traffic to its servers went into the tunnel. Since 5.8.800 the client pins every outgoing control socket (management, signal, STUN/TURN, the lookups of its server names) to the physical interface on macOS and Windows (Linux has always marked these sockets), so it bypasses Netzilo routes whatever DNS returns; older macOS and Windows clients excluded only the addresses a lookup returned, and missed some | upgrade the client to 5.8.800 or later. The service log shows `bound routing unavailable, using exclusion routes for this session` when pinning could not be set up (the client then uses the old exclusion routes for that session). `NB_USE_LEGACY_ROUTING=true` in the service environment turns pinning off on purpose: use it only to compare behaviour |
 | Domain route not updating | `--dns-router-interval` (default 1m); "Keep Routes" retains old IPs by design |
 
 ---

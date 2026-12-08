@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 15795
+chars: 16235
 sections:
 - id: '1'
   title: Model
@@ -26,7 +26,7 @@ sections:
   chars: 1346
 - id: '6'
   title: Diagnosis
-  chars: 5006
+  chars: 5446
 ---
 # Admin Skill — Network Routes, Routing Peers and Exit Nodes
 
@@ -227,6 +227,7 @@ Full procedure: `11-connectivity-diagnosis.md` §4–§5. Quick table:
 | Whole network unreachable | routing peer offline / login expired / deleted | Peers page dot & badges; `netzilo status` on the router |
 | Exit node: browsing fails, ping works | DNS not routed | add resolver without match domains for the group |
 | Exit node: IPv6 sites unreachable | IPv6 blocked by design | disable IPv6 on the client or accept |
+| Exit node (or a wide route) on: the client's STUN/TURN shows `Unavailable … context deadline exceeded`, relays or management reconnect slowly | a client before 5.8.800 on macOS or Windows sent some of its own control traffic into the tunnel | upgrade the client; since 5.8.800 its traffic to management, signal, STUN/TURN and the lookups of those names always leaves through the physical interface, whatever the routes or DNS (`07` §7) |
 | HA shows "Disabled" | only one routing peer/route in the network | add a peer or use a group with ≥2 Linux peers |
 | Cannot select a peer as router | not Linux, or already routing this network | pick a Linux peer |
 | Delete network fails | referenced by a policy's Policy Groups? | remove the reference first (group deletion rules) |

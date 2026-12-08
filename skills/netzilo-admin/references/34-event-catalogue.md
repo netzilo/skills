@@ -6,14 +6,14 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 14754
+chars: 15254
 sections:
 - id: administration
   title: Administration
   chars: 6370
 - id: access-control
   title: Access Control
-  chars: 2449
+  chars: 2872
 - id: policy-violation
   title: Policy Violation
   chars: 1249
@@ -22,7 +22,7 @@ sections:
   chars: 497
 - id: suspicious
   title: Suspicious
-  chars: 585
+  chars: 662
 - id: investigation
   title: Investigation
   chars: 79
@@ -33,7 +33,7 @@ sections:
 # Event catalogue — what each activity is called
 
 Generated from Netzilo Server's activity table on 2026-12-08 by
-`scripts/gen-event-codes.py`. 178 activities.
+`scripts/gen-event-codes.py`. 179 activities.
 
 Every event the API returns carries all three columns: `activity` (the display
 name), `activity_code` (the stable identifier) and `activity_category`. **Say the
@@ -180,12 +180,13 @@ rows written before they were retired still show their name.
 | Peer access granted | `peer.access.granted` (older clients; current clients report `policy.evaluation` and `peer.tunnel.*` instead) |
 | Target access granted | `peer.access.target` (host access; from current clients one row per merged access flow (id `flow-<n>`, 30-second windows; `30` §1)) |
 | Target access blocked | `peer.access.target.blocked` |
+| Client attestation failed | `peer.attestation.failed` (a request whose Client Attestation failed while `ClientAttestation` is `report` (let in, `refused` false) or `enforce` (refused): `reason` `missing`, `unknown_key`, `revoked`, `expired` or `invalid`, `client_version`, `os`, `real_ip`; at most once an hour per device and reason; `56-client-attestation.md` §4) |
 | Unsupported client refused | `peer.sync.refused` (Management refused a device's client: `reason` `client_side_calculation_required` (a client that does not calculate its network map, such as stock NetBird) or `computed_network_map_required` (`NB_SERVER_NETWORK_MAP=enforce` and a client that does not take computed maps), `client_version`, `os`; at most once an hour per device and reason; `02-server-operations.md` §22) |
 | Peer disconnected | `peer.tunnel.disconnected` (a tunnel that was up ended (access events v2): `reason`, `duration_s`) |
 | Peer access granted | `peer.tunnel.established` (a tunnel to another peer came up (access events v2): `remote_peer`, `connection`, candidates, `setup_ms`) |
 | Peer access failed | `peer.tunnel.failed` (attempts to another peer failed (access events v2): `reason` `ice_failed`, `timeout`, `peer_offline`, `signal_unavailable`) |
 | Outdated client refused | `peer.version.refused` (Management refused a device whose client is older than `MinClientVersion`: `client_version`, `min_version`, `os`; at most once an hour per device; `02-server-operations.md` §22) |
-| Policies evaluated | `policy.evaluation` (a peer's policy evaluation whose outcome changed (access events v2): `applied[]`, `not_applied[]` with the failing posture check; `30-activity-reports-and-integrations.md` §1) |
+| Policies evaluated | `policy.evaluation` (a peer's policy evaluation whose outcome changed (access events v2, or Management under server-side network maps): `peer`, `applied[]`, `not_applied[]` with the failing posture check; `30-activity-reports-and-integrations.md` §1) |
 | Application access allowed | `published_app.access_allowed` |
 | Application access denied: not admitted | `published_app.access_not_admitted` |
 | Session recorded | `session.recorded` |
@@ -235,7 +236,7 @@ and `peer` = the browser as signed in (*Chrome 130 on macOS 15.1*); say *on <url
 | Say this | Code |
 |---|---|
 | Prompt injection blocked | `browser.data.prompt.injection.blocked` |
-| User failed login | `user.failedlogin` (meta `error_type` = `expired`, `revoked`, `over_used` or `key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`; `13-log-interpretation.md` §4.8. `expired_token`: an expired personal access token, with `token_name`, `expires_at` and `request`, at most once a minute per token) |
+| User failed login | `user.failedlogin` (meta `error_type` = `expired`, `revoked`, `over_used` or `key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`, and the device's address as `real_ip` (`peer_ip` before Management 5.8.800); `13-log-interpretation.md` §4.8. `expired_token`: an expired personal access token, with `token_name`, `expires_at` and `request`, at most once a minute per token) |
 | Code injection detected | `workspace.injection.detected` |
 | Self-defense activated | `workspace.selfdefense.activated` |
 

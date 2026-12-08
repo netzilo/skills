@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 124038
+chars: 128342
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -73,7 +73,10 @@ sections:
   chars: 20130
 - id: '22'
   title: Where network maps are computed, and which clients are admitted
-  chars: 6529
+  chars: 7093
+- id: '23'
+  title: '`management.json` reference'
+  chars: 3740
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -1964,15 +1967,16 @@ lower latency and no failed writes. What follows from it:
 ## 22. Where network maps are computed, and which clients are admitted
 
 Every device works from a network map: the peers it may reach, the firewall rules, routes and
-DNS that apply to it. Two Management settings decide **where** that map is computed and **which
-client versions** may connect at all. Both apply to every account on the server.
+DNS that apply to it. These Management settings decide **where** that map is computed and
+**which clients** may connect at all. They apply to every account on the server.
 
 | Setting | Where | Purpose |
 |---|---|---|
 | `NB_SERVER_NETWORK_MAP` | Management environment | compute network maps, posture checks included, on Management instead of on the device |
 | `MinClientVersion` | `management.json` | refuse clients older than a version |
+| `ClientAttestation`, `ClientAttestationRevokedKeys` | `management.json` | record or refuse requests that do not come from a Netzilo release build (`56-client-attestation.md`) |
 
-Both are read at start: change them, then restart Management (every device reconnects).
+They are read at start: change them, then restart Management (every device reconnects).
 
 ### 22.1 Server-side network maps (`NB_SERVER_NETWORK_MAP`)
 
@@ -2052,6 +2056,7 @@ their next sync.
 | Client does not calculate network maps (stock NetBird) | `client-side network map calculation is required` | Unsupported client refused (`peer.sync.refused`), `reason` `client_side_calculation_required` |
 | `enforce`, client does not take computed maps | `this server computes network maps and requires a client that takes them: upgrade the client` | Unsupported client refused (`peer.sync.refused`), `reason` `computed_network_map_required` |
 | Client below `MinClientVersion` | `client version X is below the minimum version Y this server accepts: upgrade the client` | Outdated client refused (`peer.version.refused`), with `client_version` and `min_version` |
+| `ClientAttestation` `enforce`, attestation failed | `client attestation failed: this server accepts only attested Netzilo clients, upgrade the client` | Client attestation failed (`peer.attestation.failed`), `refused` true, with `reason` (`56-client-attestation.md` §4) |
 
 Events carry the device, its client version, OS and the address it connected from. Each device is
 reported at most once an hour per reason (per Management replica with several replicas, §21), so a
@@ -2068,5 +2073,42 @@ device that keeps retrying does not flood the activity log. Filter on the code t
    client that cannot take a computed map. Turning either on first disconnects the devices that
    are not upgraded; they show up as the refusal events above.
 
+Client Attestation follows the same order (upgrade, `report`, then `enforce`):
+`56-client-attestation.md` §5.
+
 To go back, unset the setting and restart Management: refused devices reconnect by themselves,
 usually within a minute or two.
+
+---
+
+## 23. `management.json` reference
+
+Every top-level key Management reads. A section left out or set to `null` is off. The file is
+read at start: restart Management after a change. Where it lives: `/opt/netzilo/management.json`
+on the one-line install, the chart's `files/management.json` on Kubernetes (§21.3). Keys this
+skill describes elsewhere link there.
+
+| Key | Meaning |
+|---|---|
+| `Stuns`, `TURNConfig`, `Signal` | the STUN, TURN and Signal servers handed to clients. `TURNConfig.TimeBasedCredentials` with `Secret` and `CredentialsTTL` issues short-lived TURN credentials; TURN over TLS in §8.4 |
+| `Datadir` | where Management keeps its state (the SQLite store, keys) |
+| `DataStoreEncryptionKey` | not read by current Management; kept so older files still load. Restore it unchanged (§6) |
+| `HttpConfig` | TLS (`LetsEncryptDomain`, or `CertFile` and `CertKey`), the JWT checks of the API (`AuthIssuer`, `AuthAudience`, `AuthKeysLocation`, `AuthUserIDClaim`, `OIDCConfigEndpoint`), `LogoutRedirectURL`, and `InternalAPIToken` for the internal admin API. Do not edit the OIDC fields by hand (§5) |
+| `IdpManagerConfig` | how Management reads users from the identity provider: `ManagerType` (`none`, `zitadel`, `keycloak`, `azure`, `auth0`, `authentik`, `okta`, `google`, `jumpcloud`), the client credentials in `ClientConfig`, provider settings in `ExtraConfig` (`04-identity-and-sso.md`) |
+| `DeviceAuthorizationFlow`, `PKCEAuthorizationFlow` | the sign-in flows handed to clients (device code; PKCE in a browser) |
+| `ClientAuthorizationFlow` | the client sign-in provider (`ProviderConfig`). `SessionFlow` lets clients older than the current sign-in use the session ID flow; off by default, because whoever chooses the session ID gets the tokens. Turn it on only while such clients are still being upgraded |
+| `StoreConfig` | `Engine` (`sqlite`, `postgres`, `redis`; `jsonfile` is legacy) and the connection pool (`MaxOpenConnections`, `MaxIdleConnections`, `ConnMaxLifetime`, `ConnMaxIdleTime`) (§17) |
+| `ReverseProxy` | which proxies in front of Management are trusted to report the client's address: `TrustedHTTPProxies` (prefixes) or `TrustedHTTPProxiesCount` for the API, `TrustedPeers` (prefixes) for gRPC. The address recorded on events (`real_ip`) depends on it |
+| `RedisConfig` | `Addr`, `Password`, `DB`, `EnableTLS`. Needed for more than one Management replica (§21). Leave it `null` on a single instance: when present, Management connects to it |
+| `EncryptionConfig` | encryption of sensitive database columns: `Mode` `on` or `off` (default), `Provider` `local`, `vault`, `awskms` or `azurekeyvault` (`52-database-encryption.md`) |
+| `AIConfig` | API keys for the built-in AI features: `openai_api_key`, `anthropic_api_key`, `pinecone_api_key` |
+| `PromptScanConfig` | the external prompt scanner: `Enabled`, `APIEndpoint`, `APIKey`, `ConfidenceThreshold`, `FailClosed`, `Timeout`, `MaxRetries` |
+| `SupportConfig` | the support agent: `WorkerURL`, `WorkerToken`, `TurnTimeoutSec` (0: 15 minutes), `L3URL` and `L3Token` for escalation, `ManagementURL` the worker calls back |
+| `RecaptchaSecret` | reCAPTCHA secret for the public sign-up endpoints |
+| `StripeConfig` | billing of the Netzilo-hosted service; leave it `null` on a self-hosted server |
+| `MinClientVersion` | the lowest client version accepted (§22.2) |
+| `ClientAttestation` | `off` (default), `report` or `enforce` (`56-client-attestation.md`) |
+| `ClientAttestationRevokedKeys` | attestation key ids refused although the build accepts them, e.g. `["0xa1183c66"]` (`56-client-attestation.md` §6) |
+
+Environment variables of the Management container that change behaviour: `NB_SERVER_NETWORK_MAP`
+(§22.1) and the multi-replica settings (§21.3).

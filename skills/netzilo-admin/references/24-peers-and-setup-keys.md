@@ -7,26 +7,26 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 20082
+chars: 21864
 sections:
 - id: '1'
   title: Peer lifecycle
   chars: 4073
 - id: '2'
   title: Peers page — field and action reference
-  chars: 3907
+  chars: 4123
 - id: '3'
   title: Setup keys — reference
-  chars: 2691
+  chars: 3585
 - id: '4'
   title: API
-  chars: 1406
+  chars: 1658
 - id: '5'
   title: Procedures
   chars: 1520
 - id: '6'
   title: Diagnosis
-  chars: 4959
+  chars: 5379
 - id: '7'
   title: Limits that reject a change
   chars: 1081
@@ -94,7 +94,9 @@ sessions observed on the device, with **View Graph**; admins only, hidden while 
 has none), information card (Device ID, Netzilo IP, Public IP, Domain Name, AD
 Domain Name, Hostname, Region, Operating System, **Browser** (gateway sessions only, e.g.
 `Edge 154.0.0.0`), Security Score with eleven posture indicators, Last seen, Agent Version,
-UI Version), **Sessions** (reverse-proxy peers only: every application, source IP, client
+UI Version, **Attestation**: Valid, Missing, Revoked, Invalid or Not checked, whether the
+device's last request came from a Netzilo release build, recorded under every
+`ClientAttestation` setting, `56-client-attestation.md` §3), **Sessions** (reverse-proxy peers only: every application, source IP, client
 and OS the user's tunnel served, first and last seen, live ones with a green dot), and
 **Network Routes** for this peer
 (Add Exit Node, Add Route → New Network Route / Existing Network).
@@ -151,7 +153,18 @@ secure location."
 
 Table: Name & Key (validity dot, first 5 chars + `****`), Usage (`x of N Peers` /
 `One-off`), Last used, Groups (editable), Ephemeral badge, Expires (date or "Never"),
-copy, Delete. Filter Valid / All. States: valid, overused, expired, revoked.
+copy, **Renew**, Delete. Filter Valid / All. States: valid, overused, expired, revoked.
+
+**Renew** ("Create a new key from this key's settings. The current key is revoked and
+profiles that use it get the new key.") opens **Renew Setup Key** with the key's name,
+type, usage limit, expiry, ephemeral flag and groups filled in. Confirming creates a new
+key, revokes the old one, and moves every profile whose Enterprise Workspace enclave used
+the old key to the new one (devices get the change with the next sync). The dialog then
+shows the new key once, as after **Create** ("Setup key renewed"; copy it now). Peers
+enrolled with the old key stay connected. Use it for an expired, over-used or exposed key,
+then update the scripts, images and secrets that carry the old key: they are refused with
+`setup key is invalid` from then on. Events: `setupkey.add` (meta `renewed_from`, the old
+key's first characters), `setupkey.revoke`, and `profile.updated` per moved profile.
 
 Facts: revoking/deleting/expiring a key **does not disconnect** peers already enrolled
 with it; a one-off key is consumed by the first device; an ephemeral key marks peers
@@ -184,6 +197,7 @@ whole object — always `GET` first.
 GET /api/peers ; GET /api/peers-stream (SSE) ; GET/PUT/DELETE /api/peers/{id}
 POST /api/peers/bulk-delete {"peer_ids":[…]} ; POST /api/peers/sync {"peer_ids":[…]}
 GET/POST /api/setup-keys ; GET/PUT/DELETE /api/setup-keys/{id}
+POST /api/setup-keys/{id}/renew   (body as POST /api/setup-keys; answer: the new key, with its key, once)
 GET/POST /api/groups ; GET/PUT/DELETE /api/groups/{id}
 ```
 Peer update body: `{"name":"…","ssh_enabled":false,"login_expiration_enabled":true,"inactivity_expiration_enabled":false,"approval_required":false}`.
@@ -193,7 +207,9 @@ Group membership: `PUT /api/groups/{id} {"name":"…","peers":["<peer-id>", …]
 Peer read fields useful for reports: `connected`, `last_seen`, `last_login`,
 `login_expired`, `login_expiration_enabled`, `approval_required`, `os`, `kernel_version`,
 `version`, `ui_version`, `hostname`, `dns_label`, `ip`, `connection_ip`, `country_code`,
-`city_name`, `serial_number`, `user_id`, `groups[]`, `meta.netzilo_meta.*` posture flags.
+`city_name`, `serial_number`, `user_id`, `groups[]`, `meta.netzilo_meta.*` posture flags,
+`attestation` (`valid`, `missing`, `revoked`, `unknown_key`, `expired`, `invalid`, or empty
+when not checked yet; `56-client-attestation.md` §3).
 
 ---
 
@@ -251,6 +267,8 @@ Filter Offline, sort by Last seen, multi-select → Delete All. API recipe in
 | Duplicate name shows `-1` suffix | DNS label collision | rename |
 | Groups assigned but policy not working | group propagation or policy issue | `20-policies-access-control.md` §6 |
 | Version column says "Update available" | client older than latest release | upgrade (`05` §7) |
+| **Attestation** Missing, Invalid or Revoked | an old or non-release client, a wrong device clock, a revoked key | `56-client-attestation.md` §7 |
+| The same machine shows up as a new peer after a disk image, a restore or a board swap | 5.8.801+ clients encrypt their key to the hardware: a `config.json` from another machine does not decrypt, so the device enrolls anew | by design; delete the old peer (`05` §10.1) |
 | Security score low / F | posture flags red on detail page | fix device settings; the score is informational unless a posture check uses those items |
 | Bulk delete fails | > 1000 selected | batch |
 | `rpc error: code = PermissionDenied desc = maximum number of personal peers reached` on the device | Free plan (100 peers) | upgrade or remove peers (`31` §2). Treat the plan as the cause **only** when this exact text is returned; any other refusal is one of the rows above |

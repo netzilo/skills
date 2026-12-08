@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 47458
+chars: 49526
 sections:
 - id: '1'
   title: Activity → Events
-  chars: 10675
+  chars: 12743
 - id: 1a-edge-sessions-ai-sessions
   title: 1a. Edge → Sessions (AI sessions)
   chars: 3682
@@ -79,12 +79,34 @@ graph** (now created for browser tab sessions only; device rows from earlier sta
 events with a kill chain → **View kill chain**; `ai.insight` → AI answer with citation
 cards.
 
+**Where an event came from (`real_ip`).** Every event recorded from a request carries the
+address it came from as `real_ip`, with `location_country_code` and `location_city_name`
+(from the server's GeoLite database, `02` §18), and the row ends with "from `<ip>`
+`<country>`, `<city>`":
+
+| Event | `real_ip` is |
+|---|---|
+| a change in the dashboard or API (admin events), sign-ins, published-application and MCP sign-in events | the browser's or API caller's address |
+| what a device reports (tunnel, access, AI, browser, workspace events), refusals (`peer.sync.refused`, `peer.version.refused`, `peer.attestation.failed`), failed peer logins (`user.failedlogin` with `auth_method` `setup_key`/`sso`) | the address the device's request came from |
+| events Management records about a peer without a request of it (`policy.evaluation` under server-side network maps, `peer.access.granted`/`blocked`, `peer.login.expire`) | the peer's last known public address |
+| access flows (merged host-access windows, below) | the address the windows were reported from, stored encrypted |
+
+Management records the address itself; an address or location a client writes into an
+event is replaced. Behind a reverse proxy the address is only right when the proxy is
+trusted (`ReverseProxy` in `management.json`, `02` §23); otherwise every row shows the
+proxy's address. Rows that say where the peer connected from in their own words
+("connected from …") keep that wording.
+
+SIEM change (Management 5.8.800): failed peer logins carry the address as `real_ip`
+instead of `peer_ip`; rules that matched `peer_ip` must match `real_ip`. The refusal
+events take `real_ip` from the request; older stored rows have `location_connection_ip`.
+
 Event categories and the most useful codes:
 
 | Category | Codes |
 |---|---|
 | Administration | `user.peer.add`, `setupkey.peer.add`, `user.peer.delete`, `peer.rename`, `peer.group.add/delete`, `peer.ssh.enable/disable`, `peer.login.expiration.enable/disable`, `peer.login.expire`, `peer.approve`, `policy.add/update/delete`, `group.add/update/delete`, `route.add/update/delete`, `nameserver.group.*`, `dns.setting.*`, `setupkey.add/update/revoke/overuse/deleted`, `user.invite/join/block/unblock/delete`, `user.role.update`, `user.group.add/delete`, `service.user.create/delete`, `personal.access.token.create/delete`, `account.setting.*`, `transferred.owner.role`, `posture.check.created/updated/deleted`, `profile.created/updated/removed`, `guardrail.*`, `filter.*`, `gateway_provider.*`, `gateway_limit.*`, `gateway_mcp_server.*`, `gateway_virtual_mcp.*`, `published_app.created/updated/removed`, `ai.provider.*`, `integration.*`, `subscription.updated`, `tenant.updated`, `report.*`, `dashboard.login` |
-| Access Control | `policy.evaluation`, `peer.tunnel.established`, `peer.tunnel.failed`, `peer.tunnel.disconnected` (clients 5.6.643+ on a current server, below), `peer.access.granted`, `peer.access.blocked` (older clients), `peer.access.target`, `peer.access.target.blocked`, `browser.url.access`, `user.login`, `user.logout`, `workspace.app.started`, `session.recorded`, `gateway.credential_refused`, `peer.sync.refused`, `peer.version.refused` (refused clients, `02-server-operations.md` §22), `mcp.connected`, `mcp.disconnected`, `mcp.reauth_required`, `published_app.access_allowed`, `published_app.access_not_admitted` |
+| Access Control | `policy.evaluation`, `peer.tunnel.established`, `peer.tunnel.failed`, `peer.tunnel.disconnected` (clients 5.6.643+ on a current server, below), `peer.access.granted`, `peer.access.blocked` (older clients), `peer.access.target`, `peer.access.target.blocked`, `browser.url.access`, `user.login`, `user.logout`, `workspace.app.started`, `session.recorded`, `gateway.credential_refused`, `peer.sync.refused`, `peer.version.refused` (refused clients, `02-server-operations.md` §22), `peer.attestation.failed` (Client attestation failed: refused or let in, `56-client-attestation.md` §4), `mcp.connected`, `mcp.disconnected`, `mcp.reauth_required`, `published_app.access_allowed`, `published_app.access_not_admitted` |
 | Data Exfiltration | `browser.data.redacted`, `browser.data.print.blocked`, `browser.data.clipboard.blocked`, `browser.download.content`, `browser.data.classified`, `browser.data.code.upload.blocked`, `browser.data.screenshot.blocked`, `workspace.print.blocked` |
 | Policy Violation | `browser.download.file`, `browser.upload.file`, `browser.url.blocked`, `browser.isolation.*.required`, `browser.posture.check`, `workspace.posture.check`, `browser.data.code.redacted`, `browser.exception.request`, `published_app.access_denied` |
 | Suspicious | `workspace.selfdefense.activated`, `workspace.injection.detected`, `browser.data.prompt.injection.blocked`, `user.failedlogin` |
@@ -136,7 +158,7 @@ clients keep sending the old rows, so both shapes appear in a mixed fleet:
 
 | Display name | Code | When | Meta |
 |---|---|---|---|
-| Policies evaluated | `policy.evaluation` | only when the outcome changed (which policies apply and why the others do not; peer counts joining or leaving do not count) | `serial`, `trigger` (`start`, `network_update`, `posture_change`), `applied_count`, `not_applied_count`, `applied[]` (`policy_id`, `policy`, `rules`, `peers`), `not_applied[]` (`policy_id`, `policy`, `posture_check`, `reason`: a policy fails to apply only on a failed posture check) |
+| Policies evaluated ("Policies for peer `<peer>` were evaluated: N applied, M not applied"; the window it opens is titled with the peer) | `policy.evaluation` | only when the outcome changed (which policies apply and why the others do not; peer counts joining or leaving do not count). Sent by the client, or recorded by Management for a device on server-side network maps (`02` §22.1) | `peer` (the peer's FQDN), `serial`, `trigger` (`start`, `network_update`, `posture_change`), `applied_count`, `not_applied_count`, `applied[]` (`policy_id`, `policy`, `rules`, `peers`), `not_applied[]` (`policy_id`, `policy`, `posture_check`, `reason`: a policy fails to apply only on a failed posture check) |
 | Peer access granted | `peer.tunnel.established` | a tunnel to another peer came up | `remote_key`, `remote_peer`, `remote_ip`, `remote_peer_id` (added by the server), `connection` (`direct`/`relayed`), `local_candidate`, `remote_candidate`, `local_endpoint`, `remote_endpoint`, `relay_server`, `rosenpass`, `setup_ms`, `attempts` |
 | Peer access failed | `peer.tunnel.failed` | a run of failed attempts, reported once until the tunnel is up | `reason` (`ice_failed`, `timeout`, `signal_unavailable`; the server rewrites `timeout` to `peer_offline` when the other peer is not connected), `error`, `attempts`, plus the remote fields |
 | Peer disconnected | `peer.tunnel.disconnected` | a tunnel that was up ended | `reason` (`ice_disconnected`, `closed`), `connection`, `duration_s`, plus the remote fields |

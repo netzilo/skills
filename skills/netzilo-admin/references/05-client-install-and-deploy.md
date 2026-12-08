@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 31445
+chars: 35132
 sections:
 - id: '0'
   title: Facts you need before touching a device
-  chars: 3815
+  chars: 3901
 - id: '1'
   title: Enrollment methods (decide first)
   chars: 1842
@@ -28,7 +28,7 @@ sections:
   chars: 283
 - id: '6'
   title: Containers and Kubernetes
-  chars: 5575
+  chars: 7386
 - id: '7'
   title: Upgrading clients
   chars: 1865
@@ -40,7 +40,7 @@ sections:
   chars: 646
 - id: '10'
   title: What enrollment changes on the device
-  chars: 1238
+  chars: 3028
 - id: '11'
   title: Platform details that cause first-install tickets
   chars: 2956
@@ -65,7 +65,7 @@ Companion documents: `06-client-cli-reference.md` (every command and flag),
 |---|---|
 | Binary / CLI name | `netzilo` (GUI: `netzilo-ui`) |
 | OS service name | `Netzilo` on Linux (systemd `Netzilo.service`), macOS (launchd `Netzilo`), Windows (SCM `Netzilo`) |
-| Config file | Linux/macOS `/etc/netzilo/config.json`; Windows `%PROGRAMDATA%\Netzilo\config.json` |
+| Config file | Linux/macOS `/etc/netzilo/config.json`; Windows `%PROGRAMDATA%\Netzilo\config.json`. Since 5.8.801 its WireGuard key is stored encrypted to the device's hardware (§10.1) |
 | Log file | Linux/macOS `/var/log/netzilo/client.log` (5 MB × 10, 30 days, gzip); Windows `%PROGRAMDATA%\Netzilo\client.log` |
 | Daemon socket | `unix:///var/run/netzilo.sock`; Windows `tcp://127.0.0.1:40836` |
 | Default management URL | `https://srv.netzilo.com:443` (Netzilo Cloud). Self-hosted: `https://<your-domain>` |
@@ -316,12 +316,14 @@ OpenShift (`restricted-v2`) and under Kubernetes restricted pod security.
 ```bash
 docker run -d --restart=unless-stopped --name netzilo --hostname <peer-name> \
   -e NZ_SETUP_KEY=<KEY> -e NZ_MANAGEMENT_URL=https://<management> \
+  -e NZ_CONFIG_KEY=<32 random hex characters, one per container> \
   -v netzilo-client:/var/lib/netzilo \
   ghcr.io/netzilo/net-client:rootless-latest
 ```
 
 The dashboard shows this command with the account's values under **Endpoint > Peers > Add
-Peer > Docker**. The kernel image (root, needs host admin rights) takes the same variables
+Peer > Docker**, with a new random `NZ_CONFIG_KEY` each time the dialog opens
+(`openssl rand -hex 16` makes one by hand). The kernel image (root, needs host admin rights) takes the same variables
 plus the TUN device and `NET_ADMIN`, `ip_forward` when it routes, and its state at
 `/etc/netzilo`:
 
@@ -330,6 +332,7 @@ docker run -d --restart=unless-stopped --name netzilo --hostname <peer-name> \
   --cap-add=NET_ADMIN --device /dev/net/tun \
   --sysctl net.ipv4.ip_forward=1 \
   -e NZ_SETUP_KEY=<KEY> -e NZ_MANAGEMENT_URL=https://<management> \
+  -e NZ_CONFIG_KEY=<32 random hex characters, one per container> \
   -v netzilo-client-root:/etc/netzilo \
   ghcr.io/netzilo/net-client:latest
 ```
@@ -349,6 +352,20 @@ state at different paths.
   is not used again. Without the
   volume every new container enrolls as a new peer; for short-lived containers use an
   **ephemeral** setup key (peers removed 10 minutes after going offline).
+- **`NZ_CONFIG_KEY` (5.8.801 and later).** A container cannot read the host's hardware
+  serial numbers, so it has no device id of its own. `NZ_CONFIG_KEY` is that id: when the
+  serials come back empty on Linux, the client uses it as the device's id and encrypts the
+  WireGuard key in `config.json` with it (§10.1). Rules:
+  - **one value per container**, random (32 hex characters). Two containers with the same
+    value share a device id, and either one can read the other's key;
+  - **keep it with the volume**: recreate or upgrade the container with the same value. A
+    different value cannot read the stored key, so the container starts with a new key and
+    enrolls again as a new peer (with the setup key still set; otherwise it stays logged out);
+  - without it a container stores its key in plain text, as before 5.8.801, and still works;
+  - in Kubernetes keep it in a secret next to the setup key; a value shared by every
+    replica of a Deployment gives them one device id, so use a StatefulSet or one secret
+    key per pod when that matters;
+  - a host or VM that has serials uses them: the variable is ignored there.
 - **Rootless routing peer or exit node.** The client's userspace forwarder accepts the
   routed TCP, UDP and ICMP echo and opens ordinary connections from the container, so the
   routed network or the internet sees the container's (pod's) address: masquerade is
@@ -377,6 +394,10 @@ image; no exemption or extra SCC is needed:
               valueFrom: {secretKeyRef: {name: netzilo-setup-key, key: key}}
             - name: NZ_MANAGEMENT_URL
               value: https://<management>
+            # optional with emptyDir (each pod is a new peer anyway); with a persistent
+            # volume per pod, give each pod its own value
+            # - name: NZ_CONFIG_KEY
+            #   valueFrom: {secretKeyRef: {name: netzilo-setup-key, key: config-key}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -394,7 +415,9 @@ persistent volume per pod keeps identities. Air-gapped clusters mirror
 
 **Diagnosis.** `docker logs netzilo` / `kubectl logs`: a refused setup key or a wrong
 management address shows there. Every restart creates a new peer → no volume at the
-state path, or an image from before 2026-11-26. Peers cannot reach the routed network →
+state path, an image from before 2026-11-26, or a different `NZ_CONFIG_KEY` on each run
+(log: `the WireGuard key in the config was encrypted on another device: starting with a new
+key; enroll this device again`). Peers cannot reach the routed network →
 the policy to the routing group, the route enabled, masquerade on for the kernel image.
 
 ---
@@ -500,6 +523,27 @@ management URL — check `grep ManagementURL /etc/netzilo/config.json`.
 - Starts the local loopback services listed in §0. Port conflicts on 41336, 41337 or
   41339 must be resolved with `--web-server-port` (41336; 41337 follows it) and
   `--socks5-port` (41339).
+
+### 10.1 The device's key in `config.json` (5.8.801 and later)
+
+The WireGuard private key in `config.json` is the device's identity: whoever has it is that
+peer. On macOS, Windows and Linux the client stores it encrypted (`"PrivateKey": "enc:v1:…"`)
+with a key derived from the device's hardware serial numbers, decrypts it in memory when it
+starts, and encrypts it again whenever it writes the file.
+
+| Situation | What happens |
+|---|---|
+| Upgrade from a client before 5.8.801 | the plain key is encrypted the first time the new client reads the config; the same key, so the device stays the same peer |
+| `config.json` copied to another device | it does not decrypt there: that device starts with a new key (log `…encrypted on another device: starting with a new key; enroll this device again`) and must be enrolled; the original device is untouched |
+| The serials cannot be read right now (a firmware or permission fault) | the client does **not** start (`the WireGuard key in the config is encrypted to this device's hardware, which cannot be read now`) rather than replace the key; fix the fault and restart the service. The file is left as it was |
+| A device without serials (a container without `NZ_CONFIG_KEY`, some VMs) | the key stays plain, as before |
+| Motherboard replaced (new serials) | as a copy: a new key, enroll again; delete the old peer |
+| Downgrade below 5.8.801 | the older client cannot read `enc:v1:` and fails to start; remove `config.json` and enroll again, or stay on 5.8.801 or later |
+| iOS, Android | not affected: the key is stored as before |
+
+Same-serial hardware (cloned VMs, boards with placeholder serials such as `To be filled by
+O.E.M.`) derives the same key on each copy; the encryption then only stops copying to a
+different kind of machine.
 
 ## 11. Platform details that cause first-install tickets
 

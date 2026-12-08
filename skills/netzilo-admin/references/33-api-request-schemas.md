@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 118023
+chars: 119933
 sections:
 - id: get-api-accounts
   title: '`GET /api/accounts`'
@@ -468,6 +468,9 @@ sections:
 - id: delete-api-setup-keys-keyid
   title: '`DELETE /api/setup-keys/{keyId}`'
   chars: 295
+- id: post-api-setup-keys-keyid-renew
+  title: '`POST /api/setup-keys/{keyId}/renew`'
+  chars: 1370
 - id: get-api-smartsearch
   title: '`GET /api/smartsearch`'
   chars: 269
@@ -525,6 +528,9 @@ sections:
 - id: put-api-tenant
   title: '`PUT /api/tenant`'
   chars: 435
+- id: put-api-tenant-admin-access
+  title: '`PUT /api/tenant/admin-access`'
+  chars: 540
 - id: get-api-tenant-language
   title: '`GET /api/tenant/language`'
   chars: 238
@@ -642,7 +648,7 @@ sections:
 ---
 # API request schemas
 
-Generated from Netzilo Server's OpenAPI description on 2026-12-06 by `scripts/gen-api-schemas.py`.
+Generated from Netzilo Server's OpenAPI description on 2026-12-08 by `scripts/gen-api-schemas.py`.
 
 **Read the schema before any write.** Every `POST`/`PUT`/`PATCH`/`DELETE` below lists the
 required fields; a body missing one is rejected with 422. The live, version-exact copy is
@@ -2614,6 +2620,25 @@ Parameters:
 
 Responses: `200` Delete status, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
 
+## `POST /api/setup-keys/{keyId}/renew`
+
+Renew a Setup Key
+
+Parameters:
+- `keyId` (path, required): The unique identifier of the setup key to renew
+
+Request body (JSON):
+- `name` (string, **required**): Setup Key name — e.g. `Default key`
+- `type` (string (one-off | reusable), **required**): Setup key type, one-off for single time usage and reusable — e.g. `reusable`
+- `expires_in` (integer, **required**): Expiration time in seconds. Must be between 1 day (86400) and 365 days when expirable is true (the default); ignored when expirable is false. Only used on create. — e.g. `86400`
+- `revoked` (boolean, **required**): Setup key revocation status — e.g. `False`
+- `auto_groups` (array of string, **required**): List of group IDs to auto-assign to peers registered with this key
+- `usage_limit` (integer, **required**): A number of times this key can be used. The value of 0 indicates the unlimited usage. — e.g. `0`
+- `ephemeral` (boolean, optional): Indicate that the peer will be ephemeral or not — e.g. `True`
+- `expirable` (boolean, optional): Indicates whether the key has an expiration date. Defaults to true. When false, expires_in is ignored and the key never expires. — e.g. `True`
+
+Responses: `200` The new Setup Key, with its key, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `500` Internal Server Error
+
 ## `GET /api/smartsearch`
 
 Check smart search availability
@@ -2788,6 +2813,16 @@ Request body (JSON):
 - `heard_from` (string, **required**)
 
 Responses: `200` The updated Tenant object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
+
+## `PUT /api/tenant/admin-access`
+
+Update the tenant's admin access restriction
+
+Request body (JSON):
+- `enabled` (boolean, **required**): Restrict owners, admins and service users to allowed_ips
+- `allowed_ips` (array of string, **required**): Single addresses (203.0.113.7), ranges (203.0.113.10-203.0.113.50) and CIDR prefixes (198.51.100.0/24), IPv4 or IPv6; at most 64
+
+Responses: `200` The updated Tenant object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `422` Validation failed, `500` Internal Server Error
 
 ## `GET /api/tenant/language`
 

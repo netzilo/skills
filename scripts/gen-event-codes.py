@@ -30,11 +30,13 @@ HISTORY_ONLY = {"rule.add", "rule.update", "rule.delete", "group.issuer.update"}
 # Extra context printed after a code: the event meta a reader needs to explain it.
 NOTES = {
     "user.failedlogin": "meta `error_type` = `expired`, `revoked`, `over_used` or "
-    "`key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`; "
+    "`key_not_found`, plus `reason`, `setup_key_name`, `usage_limit`, `used_times`, and the "
+    "device's address as `real_ip` (`peer_ip` before Management 5.8.800); "
     "`13-log-interpretation.md` §4.8. `expired_token`: an expired personal access token, "
     "with `token_name`, `expires_at` and `request`, at most once a minute per token",
     "policy.evaluation": "a peer's policy evaluation whose outcome changed (access events "
-    "v2): `applied[]`, `not_applied[]` with the failing posture check; "
+    "v2, or Management under server-side network maps): `peer`, `applied[]`, `not_applied[]` "
+    "with the failing posture check; "
     "`30-activity-reports-and-integrations.md` §1",
     "peer.tunnel.established": "a tunnel to another peer came up (access events v2): "
     "`remote_peer`, `connection`, candidates, `setup_ms`",
@@ -50,6 +52,11 @@ NOTES = {
     "peer.version.refused": "Management refused a device whose client is older than "
     "`MinClientVersion`: `client_version`, `min_version`, `os`; at most once an hour per "
     "device; `02-server-operations.md` §22",
+    "peer.attestation.failed": "a request whose Client Attestation failed while "
+    "`ClientAttestation` is `report` (let in, `refused` false) or `enforce` (refused): "
+    "`reason` `missing`, `unknown_key`, `revoked`, `expired` or `invalid`, `client_version`, "
+    "`os`, `real_ip`; at most once an hour per device and reason; "
+    "`56-client-attestation.md` §4",
     "peer.access.granted": "older clients; current clients report `policy.evaluation` and "
     "`peer.tunnel.*` instead",
     "peer.access.blocked": "older clients; current clients report a failed posture check in "
