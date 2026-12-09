@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 21864
+chars: 23023
 sections:
 - id: '1'
   title: Peer lifecycle
@@ -23,10 +23,10 @@ sections:
   chars: 1658
 - id: '5'
   title: Procedures
-  chars: 1520
+  chars: 1750
 - id: '6'
   title: Diagnosis
-  chars: 5379
+  chars: 6308
 - id: '7'
   title: Limits that reject a change
   chars: 1081
@@ -233,9 +233,11 @@ Peers → select → Assign Groups (add) or Overwrite Existing Groups (replace).
 each group's `peers` list.
 
 ### 5.4 Force re-authentication of everyone
-Settings → Authentication → lower **Peer login expiration**; SSO peers must re-login
-when their current period ends. Immediate: delete the peers (devices re-enrol on next
-`netzilo up`) or block the users.
+Immediate: Settings → Authentication → **Expire All Logins** (owners and admins;
+`POST /api/accounts/{id}/expire-logins`). Every device a person added with SSO disconnects
+and shows **Login required** until its user signs in again; the identity provider asks for
+the password again; setup-key and service users' devices stay (`25` §4b). Gradual: lower
+**Peer login expiration**; SSO peers must re-login when their current period ends.
 
 ### 5.5 Approve pending peers (Cloud)
 Peers → **Pending Approvals** → **Approve** per peer (`PUT … {"approval_required":false}`).
@@ -271,6 +273,9 @@ Filter Offline, sort by Last seen, multi-select → Delete All. API recipe in
 | The same machine shows up as a new peer after a disk image, a restore or a board swap | 5.8.801+ clients encrypt their key to the hardware: a `config.json` from another machine does not decrypt, so the device enrolls anew | by design; delete the old peer (`05` §10.1) |
 | Security score low / F | posture flags red on detail page | fix device settings; the score is informational unless a posture check uses those items |
 | Bulk delete fails | > 1000 selected | batch |
+| `rpc error: code = PermissionDenied desc = setup keys are disabled for this account` | Settings → Authentication → **Disable setup key usage** is on; nothing was counted on the key. Activity: `user.failedlogin` with `error_type: setup_key_disabled` | turn the switch off for the registration, or enrol the device with SSO (`25` §4b). Devices registered before keep working |
+| `rpc error: code = PermissionDenied desc = personal access tokens are disabled for this account` on `netzilo up --pat` | **Disable PAT usage** is on (`error_type: pat_disabled`) | enrol with SSO or a setup key, or turn the switch off (`25` §4b) |
+| Device shows **Login required** right after an admin used **Expire All Logins**; `PermissionDenied … login has expired` | by design: every device a person added with SSO (or with their PAT) was expired | the user signs in again (`netzilo up`); a device added with a user's PAT logs in again with it |
 | `rpc error: code = PermissionDenied desc = maximum number of personal peers reached` on the device | Free plan (100 peers) | upgrade or remove peers (`31` §2). Treat the plan as the cause **only** when this exact text is returned; any other refusal is one of the rows above |
 
 Events: `user.peer.add`, `setupkey.peer.add`, `user.peer.delete`, `peer.rename`,

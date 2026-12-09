@@ -7,20 +7,20 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 13100
+chars: 14577
 sections:
 - id: '1'
   title: Before you touch anything
   chars: 707
 - id: '2'
   title: What each action actually does
-  chars: 2455
+  chars: 3344
 - id: '3'
   title: Suspected compromised device
   chars: 1272
 - id: '4'
   title: Suspected compromised or leaked credential
-  chars: 1922
+  chars: 2510
 - id: '5'
   title: Departing employee
   chars: 949
@@ -72,6 +72,8 @@ believing the problem is contained.
 | **Delete peer** | Removes that device from the network immediately | Does not stop the person re-enrolling if they still have a valid login or setup key |
 | **Delete or expire a setup key** | Stops the key being used for **new** enrolments | **Does not disconnect devices already enrolled with it.** This is the single most common containment mistake |
 | **Delete an access token** | That token stops working immediately | Does not affect the user's own login |
+| **Expire All Logins** (Settings → Authentication, owners and admins) | Immediate, account-wide: the identity provider ends every user's sessions and tokens (the next sign-in asks for the password and MFA again), every JWT issued before now is refused, every device a person added with SSO disconnects until its user signs in, MCP OAuth sign-ins end (`25` §4b) | Does not touch personal access tokens, setup-key devices or service users' devices; does not end a session at an external identity provider federated into Netzilo's |
+| **Disable PAT usage / Disable setup key usage** (Settings → Authentication → Enforce interactive authentication only) | Every personal access token of the account is refused (service users' too: gateways and automation stop); new registrations with a setup key are refused | Does not disconnect devices already registered; does not delete tokens or keys |
 | **Remove from all groups** | Policies stop matching, so access stops | Device stays connected and enrolled |
 | **Disable a route** | The published network stops being reachable through it | Does not remove the routing peer |
 | **Isolate AI activity** (the AI Kill Switch: a response action on a session, user, group, device, agent or everything) | Every covered AI call is refused on every device, browser and AI Gateway that carries it, with the reason shown: a connected device at once, the gateway within 2 s, a browser within 30 s. Holds across restarts and offline. Reversible with Lift (`51-ai-response-actions.md`) | Does not disconnect devices, block sign-in or touch network access; does not stop AI that does not pass through Netzilo |
@@ -112,6 +114,7 @@ that is now useless because the server no longer recognises the peer.
 | A user's password or SSO session | Block the user, force a password reset and re-enrol MFA in the identity provider (`04-identity-and-sso.md`), then unblock |
 | An API access token | Delete that token. Tokens carry the full permissions of their owner's role, so also review Activity for what it did. A user's **AI Gateway** token (scope `mcp`) can only identify them to gateways: delete it under their Access Tokens and check the AI Usage report for what was sent in their name; the gateway may honour it for up to a minute more |
 | A setup key | Delete or expire it, then audit every peer that enrolled with it and remove any you do not recognise |
+| You do not know which credentials leaked (an admin account was used by someone else, an unexplained policy or setup key appeared) | Turn on **Disable PAT usage** and **Disable setup key usage**, then **Expire All Logins**: every person signs in again with password and MFA, and no token or key can bring anything back in meanwhile. Then review Activity (`25` §4b), reset the affected passwords and MFA, and remove unknown peers, keys and tokens. Gateways and automation using service tokens stop while PATs are disabled: announce it, and turn PATs back on once the tokens are rotated |
 | The AI inspection certificate authority key on a device | Treat the device as compromised, rebuild it. The key is per-device |
 | A server secret, such as the database password or the identity provider master key | This is a server rebuild. Follow `02-server-operations.md` for backup and restore, and change the secret as part of the restore rather than in place |
 | A copy of the management database (a dump, a backup, a snapshot) | With database encryption on (`52-database-encryption.md`) and the key store not exposed, the copy holds ciphertext for credentials, tokens, setup keys and conversations: confirm in the key store's audit log that no unexpected unwrap happened. Without it, treat every stored credential as leaked: rotate the AI Gateway provider keys and MCP credentials, the AI provider keys under Integrations, integration secrets, setup keys and access tokens; then turn encryption on so later copies are protected. Copies made before encryption was turned on stay plaintext |

@@ -6,11 +6,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 15254
+chars: 15615
 sections:
 - id: administration
   title: Administration
-  chars: 6370
+  chars: 6731
 - id: access-control
   title: Access Control
   chars: 2872
@@ -32,8 +32,8 @@ sections:
 ---
 # Event catalogue — what each activity is called
 
-Generated from Netzilo Server's activity table on 2026-12-08 by
-`scripts/gen-event-codes.py`. 179 activities.
+Generated from Netzilo Server's activity table on 2026-12-09 by
+`scripts/gen-event-codes.py`. 184 activities.
 
 Every event the API returns carries all three columns: `activity` (the display
 name), `activity_code` (the stable identifier) and `activity_category`. **Say the
@@ -52,17 +52,22 @@ rows written before they were retired still show their name.
 | Say this | Code |
 |---|---|
 | Account created | `account.create` |
+| All logins expired | `account.logins.expire` |
 | Account peer inactivity expiration disabled | `account.peer.inactivity.expiration.disable` |
 | Account peer inactivity expiration enabled | `account.peer.inactivity.expiration.enable` |
 | Account peer inactivity expiration duration updated | `account.peer.inactivity.expiration.update` |
 | Account clientless access disabled | `account.setting.clientless.access.disable` |
 | Account clientless access enabled | `account.setting.clientless.access.enable` |
 | Account clientless proxy address updated | `account.setting.clientless.proxy.address.update` |
+| Account personal access tokens disabled | `account.setting.pat.usage.disable` |
+| Account personal access tokens enabled | `account.setting.pat.usage.enable` |
 | Account peer approval disabled | `account.setting.peer.approval.disable` |
 | Account peer approval enabled | `account.setting.peer.approval.enable` |
 | Account peer login expiration disabled | `account.setting.peer.login.expiration.disable` |
 | Account peer login expiration enabled | `account.setting.peer.login.expiration.enable` |
 | Account peer login expiration duration updated | `account.setting.peer.login.expiration.update` |
+| Account setup keys disabled | `account.setting.setup.key.usage.disable` |
+| Account setup keys enabled | `account.setting.setup.key.usage.enable` |
 | Account AI assistant disabled for users | `account.setting.user.ai.assistant.disable` |
 | Account AI assistant enabled for users | `account.setting.user.ai.assistant.enable` |
 | Account AI assistant groups updated | `account.setting.user.ai.assistant.groups.update` |

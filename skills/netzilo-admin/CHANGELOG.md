@@ -7,6 +7,24 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.28.0 — 2026-12-09
+
+Interactive authentication only, and Expire All Logins. Minor: new settings and procedures.
+
+- `25` §4 (two rows) and §4b (new): **Enforce interactive authentication only** with
+  **Disable PAT usage** (`pat_usage_disabled`) and **Disable setup key usage**
+  (`setup_key_usage_disabled`), both off by default: what each refuses and where, what keeps
+  working (registered setup-key devices), what stops (gateways, the AI gateway and automation
+  on service tokens, MCP OAuth), the refusal events. **Expire All Logins**
+  (`POST /api/accounts/{id}/expire-logins`): identity provider sign-out, the JWT cutoff,
+  device expiry (setup-key and service users' devices stay), MCP grants, the self-hosted
+  ZITADEL requirement, federated identity providers. §5: the endpoint.
+- `15` §2: both actions in "what each action actually does"; §4: what to do when you cannot
+  tell which credential leaked.
+- `24` §5.4: forcing re-authentication of everyone is now immediate; §6: the setup key, PAT
+  and expired-login refusals. `07` §2: the three client messages.
+- `33`, `34` regenerated: the two settings, the endpoint, events 189–193.
+
 ## 4.27.0 — 2026-12-08
 
 Client Attestation, the device's key in `config.json`, and where every event came from. Minor:

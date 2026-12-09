@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 20667
+chars: 24762
 sections:
 - id: '1'
   title: Roles and visibility
@@ -20,10 +20,10 @@ sections:
   chars: 840
 - id: '4'
   title: Account settings — reference
-  chars: 6633
+  chars: 10690
 - id: '5'
   title: API
-  chars: 1615
+  chars: 1653
 - id: '6'
   title: Procedures
   chars: 1403
@@ -130,6 +130,8 @@ names stable — JWT sync and scripts match by name.
 | Authentication | **Peer login expiration** | "Request periodic re-authentication of peers registered with SSO." | `peer_login_expiration_enabled` |
 | Authentication | Expires in (1–180, Days/Hours) | "Time after which every peer added with SSO login will require re-authentication" | `peer_login_expiration` (seconds; default 24 h) |
 | Authentication | **Peer inactivity expiration** + Expires in | "Expire inactive peers automatically" / "Time after which peer is expired" | `peer_inactivity_expiration_enabled`, `peer_inactivity_expiration` |
+| Authentication | **Enforce interactive authentication only** with **Disable PAT usage** and **Disable setup key usage** | "Allow only interactive sign-in and turn off the non-interactive ways below." / "Refuse every user's personal access tokens, service users' included, on the API and on device login." / "Refuse new device registrations with a setup key. Devices already registered keep working." | `pat_usage_disabled`, `setup_key_usage_disabled` (both off by default; left out of a `PUT`, the stored value is kept). §4b |
+| Authentication | **Expire All Logins** (red card, last; owners and admins) | "Signs every user out. …" | `POST /api/accounts/{id}/expire-logins`. §4b |
 | Groups | **Enable user group propagation** | "Allow group propagation from user's auto-groups to peers, sharing membership information." | `groups_propagation_enabled` |
 | Groups | **Enable JWT group sync** | "Sync groups from JWT claims to the user's auto-groups, granting and revoking membership as the claim changes. Only groups that already exist in Netzilo are matched — groups are never created from a token." | `jwt_groups_enabled` |
 | Groups | JWT claim | "Specify the JWT claim that carries the user's group names, e.g., roles or groups…" | `jwt_groups_claim_name` |
@@ -177,6 +179,52 @@ key or devices already connected.
 - **Depends on the reverse proxy** setting the client address: `01-server-install.md` §1.7.
   Run its test before turning this on.
 
+### 4b. Interactive authentication only and Expire All Logins (Settings → Authentication)
+
+**Enforce interactive authentication only** turns off the ways in that skip the identity
+provider's password and MFA. The master switch is on while either switch below it is;
+turning it on turns both on. Saved with **Save Changes**.
+
+- **Disable PAT usage** (`pat_usage_disabled`): every personal access token of the account is
+  refused, service users' included, MCP clients' too: the REST API answers `403`
+  "personal access tokens are disabled for this account", a device login with `--pat` gets
+  `PermissionDenied` with the same text, MCP OAuth issues no token (`access_denied`).
+  Tokens can still be created and deleted. **Netzilo gateways, the AI gateway and automation
+  use service users' tokens and stop working**: check before turning it on. A token cannot
+  turn it off again (it is refused): use a dashboard session.
+- **Disable setup key usage** (`setup_key_usage_disabled`): a registration with a setup key is
+  refused (`PermissionDenied` "setup keys are disabled for this account") before the key's
+  use is counted. Devices already registered with a key keep working (the key is checked
+  only at registration); one that must register again (reinstall, lost `config.json`) is
+  refused while it is on.
+- Audit: each refusal is a *User failed login* event, `error_type` `pat_disabled` or
+  `setup_key_disabled` (REST refusals at most once a minute per token); the switches record
+  *Account personal access tokens disabled/enabled* and *Account setup keys disabled/enabled*.
+
+**Expire All Logins** (owners and admins; `POST /api/accounts/{id}/expire-logins`, answer
+`{"expired_peers": n, "idp_signed_out": bool, "idp_error": "…", "not_before": "<time>"}`):
+
+- the identity provider (Netzilo's ZITADEL) ends every session and token of the account's
+  users: the next sign-in asks for the password and MFA again;
+- every JWT issued before `not_before` is refused (dashboard, API, device login, the gateway
+  session list), MCP OAuth tokens and refresh grants from before too;
+- every device a person added with SSO, or with their own PAT, is expired: it disconnects,
+  shows **Login required** and reconnects with its address and groups after its user signs in
+  again. Setup-key devices and service users' devices (routing peers, gateways added with a
+  service token) stay connected;
+- personal access tokens are not logins and keep working; the clicking admin is signed out too.
+- Event *All logins expired* (`account.logins.expire`) with `expired_peers` and
+  `idp_signed_out`; `idp_error` says why the identity provider did not sign users out.
+- **Self-hosted:** the identity provider sign-out needs the ZITADEL release that ships with
+  this version (`install-netzilo.sh --upgrade`); with an older one the answer has
+  `idp_signed_out: false` and `idp_error` "the identity provider cannot sign users out: update
+  ZITADEL …", while devices and old tokens are still expired. With several ZITADEL replicas,
+  use it only once all run the new release.
+- A user who signs in without a password prompt right after: an external identity provider
+  federated into ZITADEL (Entra ID, Google) still has its own session; end it there.
+- Several Management instances: the gateway session list applies the switches within a minute
+  (its cache); everything else at once.
+
 ---
 
 ## 5. API
@@ -193,6 +241,7 @@ GET/DELETE /api/users/{id}/auth-factors
 GET/POST /api/users/{id}/tokens ; GET/DELETE /api/users/{id}/tokens/{tid} ; POST /api/tokens/revoke
 GET/POST /api/groups ; GET/PUT/DELETE /api/groups/{id}
 GET /api/accounts ; PUT /api/accounts/{id} {"settings":{…}} ; DELETE /api/accounts/{id}
+POST /api/accounts/{id}/expire-logins
 GET/PUT /api/tenant
 ```
 Create user: `{"email":"j.doe@example.com","name":"Jane Doe","role":"user","auto_groups":["<gid>"],"is_service_user":false,"password":"…","password_change_required":true}` (omit password to invite by e-mail).

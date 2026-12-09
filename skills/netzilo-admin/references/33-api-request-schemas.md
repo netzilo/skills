@@ -7,17 +7,20 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 119933
+chars: 120663
 sections:
 - id: get-api-accounts
   title: '`GET /api/accounts`'
   chars: 233
 - id: put-api-accounts-accountid
   title: '`PUT /api/accounts/{accountId}`'
-  chars: 3355
+  chars: 3796
 - id: delete-api-accounts-accountid
   title: '`DELETE /api/accounts/{accountId}`'
   chars: 331
+- id: post-api-accounts-accountid-expire-logins
+  title: '`POST /api/accounts/{accountId}/expire-logins`'
+  chars: 289
 - id: get-api-ai-gateway-mcp
   title: '`GET /api/ai-gateway/mcp`'
   chars: 204
@@ -648,7 +651,7 @@ sections:
 ---
 # API request schemas
 
-Generated from Netzilo Server's OpenAPI description on 2026-12-08 by `scripts/gen-api-schemas.py`.
+Generated from Netzilo Server's OpenAPI description on 2026-12-09 by `scripts/gen-api-schemas.py`.
 
 **Read the schema before any write.** Every `POST`/`PUT`/`PATCH`/`DELETE` below lists the
 required fields; a body missing one is rejected with 422. The live, version-exact copy is
@@ -678,6 +681,8 @@ Request body (JSON):
   - `peer_inactivity_expiration_enabled` (boolean, **required**): Enables or disables peer inactivity expiration globally. After peer's session has expired the user has to log in (authenticate). Applies only to peers that were added by a user (interactive SSO login). — e.g. `True`
   - `peer_inactivity_expiration` (integer, **required**): Period of time of inactivity after which peer session expires (seconds). — e.g. `43200`
   - `regular_users_view_blocked` (boolean, **required**): Allows blocking regular users from viewing parts of the system. — e.g. `True`
+  - `pat_usage_disabled` (boolean, optional): Refuses every personal access token of the account, service users' included, on the API and on device login. Left out of an update, the stored value is kept. — e.g. `False`
+  - `setup_key_usage_disabled` (boolean, optional): Refuses every new device registration with a setup key; devices already registered with one keep working. Left out of an update, the stored value is kept. — e.g. `False`
   - `groups_propagation_enabled` (boolean, optional): Allows propagate the new user auto groups to peers that belongs to the user — e.g. `True`
   - `jwt_groups_enabled` (boolean, optional): Allows extract groups from JWT claim and add it to account groups. — e.g. `True`
   - `jwt_groups_claim_name` (string, optional): Name of the claim from which we extract groups names to add it to account groups. — e.g. `roles`
@@ -700,6 +705,15 @@ Parameters:
 - `accountId` (path, required): The unique identifier of an account
 
 Responses: `200` Delete account status code, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
+
+## `POST /api/accounts/{accountId}/expire-logins`
+
+Expire All Logins
+
+Parameters:
+- `accountId` (path, required): The unique identifier of an account
+
+Responses: `200` What was expired, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `500` Internal Server Error
 
 ## `GET /api/ai-gateway/mcp`
 

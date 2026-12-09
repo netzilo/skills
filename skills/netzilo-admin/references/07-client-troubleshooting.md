@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 37139
+chars: 38013
 sections:
 - id: '1'
   title: CLI cannot talk to the daemon
   chars: 1085
 - id: '2'
   title: Not logged in / cannot log in
-  chars: 7202
+  chars: 8076
 - id: '3'
   title: Connected to management but peers unreachable
   chars: 2949
@@ -145,6 +145,9 @@ server-side event it pairs with, and which side owns the fix.
 | `client attestation failed: this server accepts only attested Netzilo clients, upgrade the client` | the server runs `ClientAttestation` `enforce` and this client's attestation failed: a client older than 5.8.800, a build that is not a Netzilo release, a revoked key, or a device clock more than 15 minutes off | install the current release client and check the device clock; the Activity event **Client attestation failed** names the reason (`56-client-attestation.md` §7) |
 | `the WireGuard key in the config is encrypted to this device's hardware, which cannot be read now` (the service does not start) | 5.8.801+: the key in `config.json` is encrypted to the hardware serials and they could not be read this time (firmware fault, a permission problem on `/sys/class/dmi` or SMBIOS) | fix the fault and restart the service; the file is left as it was, so the device keeps its identity. Never delete `config.json` for this (that re-enrolls the device) (`05` §10.1) |
 | `the WireGuard key in the config was encrypted on another device: starting with a new key; enroll this device again`, then `NeedsLogin` | 5.8.801+: `config.json` came from another device (copied, a restored image, a cloned VM with other serials), the motherboard was replaced, or a container runs with a different `NZ_CONFIG_KEY` than before | enroll the device (`netzilo up --setup-key …` or SSO) and delete the old peer if it is gone; a container: keep its `NZ_CONFIG_KEY` across recreations (`05` §6) |
+| `setup keys are disabled for this account` (`PermissionDenied`) | the account turned on **Disable setup key usage** (Settings → Authentication) | sign in with SSO instead, or ask an admin (`25-users-groups-and-account-settings.md` §4b) |
+| `personal access tokens are disabled for this account` (`PermissionDenied`, with `--pat`) | the account turned on **Disable PAT usage** | sign in with SSO or a setup key, or ask an admin (`25` §4b) |
+| `peer login has expired, please log in once more` / `the login has expired, please sign in again`, `NeedsLogin`; the tray says *Netzilo Session Expired* | the device's login expired: its period ended, or an admin used **Expire All Logins** (then a sign-in from before, or a token from before, is refused too) | sign in again (**Connect** or `netzilo up`); the browser sign-in asks for the password again after Expire All Logins |
 | `maximum number of personal peers reached` | Free-plan peer limit (100) | remove peers or upgrade |
 | `user does not belong to any of the allowed JWT groups` | Settings → Groups → "JWT allow group" excludes this user | fix IdP group membership or the setting |
 | Browser shows Zitadel error after SSO redirect | see `04-identity-and-sso.md` §5 | |
