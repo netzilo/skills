@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 91823
+chars: 98326
 sections:
 - id: '1'
   title: How it works
@@ -40,7 +40,7 @@ sections:
   chars: 8576
 - id: '7'
   title: Where the reverse proxy runs
-  chars: 1532
+  chars: 1822
 - id: '8'
   title: Self-hosted installation
   chars: 10341
@@ -49,10 +49,10 @@ sections:
   chars: 3025
 - id: '10'
   title: Operating it
-  chars: 9796
+  chars: 14257
 - id: '11'
   title: Troubleshooting
-  chars: 15286
+  chars: 17038
 - id: '12'
   title: Supporting a user who cannot open an application
   chars: 3904
@@ -685,10 +685,13 @@ session is a guest peer of its user) and both talk to management inside the stac
 
 Where a proxy terminates TLS in front of it, the reverse proxy believes that proxy's
 `X-Forwarded-For` and `X-Forwarded-Proto` (`--publish-trusted-proxies`, §9), so users'
-real addresses reach management (§10.3). Give that front proxy a request-body timeout of
-its own (Caddy: `servers { timeouts { read_body 30s } }`): the reverse proxy cuts a slow,
-unauthenticated body after 30 seconds, but a proxy in front holds the client connection
-itself.
+real addresses reach management (§10.3). The reverse proxy cuts a slow, unauthenticated
+request body after 30 seconds; a proxy in front holds the client connection itself. On
+the self-hosted Caddy **do not** add a total body timeout (`read_body`): Caddy's timeouts
+apply to the whole server, and the Signal and management streams it also carries are
+request bodies that never end, so every client would be cut off. Its idle timeout
+(`read_body_idle`) already ends a body that stalls; keep it above the clients' 1-minute
+heartbeat (`02-server-operations.md` §24.2).
 
 ## 8. Self-hosted installation
 
@@ -1032,12 +1035,77 @@ navigation, silently while their Workplace session is alive; API clients see one
 and continue. The peers come back under their names (§10.3). Behind an ingress the
 address answers `503` for a few seconds while the pod is replaced.
 
-### 10.5 Capacity
+### 10.5 Capacity and hardware
 
-A tunnel is a userspace WireGuard peer inside the process: memory grows with users online
-at once, CPU with traffic. Watch `sessions=` in `/healthz` and `sudo docker stats
-reverse-proxy` during the pilot. One tunnel serves all of a user's browsers at an address
-on one operating system.
+Each user with a published application open is one tunnel inside the reverse proxy: a
+userspace WireGuard peer (`vp-<n>-RPROXY`) with its own login, update stream and ICE
+agent. One tunnel serves all of that user's browsers and API clients. So the cost follows
+**users with an application open at the same moment**, not requests and not applications,
+and it lands in four places:
+
+| Where | Cost per concurrent user | Measured at 1,000 users |
+|---|---|---|
+| **reverse proxy**, memory | about 9 MB on releases up to 5.8.801; about 4 MB on later releases | 8.8 GB (5.8.801); 4 GB (later) |
+| **reverse proxy**, CPU | small at rest; ICE keepalives, WireGuard and the requests themselves | 1.1–2.2 cores at 200 requests/s |
+| **management** | the tunnel is a peer: it logs in, keeps an update stream and syncs every 30 s, like any concurrent device | 0.6–1.2 cores in steady state, up to 2.6 while users arrive |
+| **the routing peer** in front of the target | one WireGuard peer and one ICE agent per user | 2 vCPU / 4 GB routing peer: 0.4 cores, 360 MB, 1,000 of 1,000 connected |
+
+Plus the HTTPS front door (Caddy or the ingress): about 0.3 cores at 200 requests/s, more
+while many clients open TLS connections at once.
+
+**Sizing a self-hosted server.** Size the server for its concurrent devices as
+`02-server-operations.md` §13 says, **counting each concurrent published-application user
+as one more device**, then add the reverse proxy's memory:
+
+| Concurrent published-application users | Server, everything on one host | Result |
+|---|---|---|
+| 1,000, arriving over 5 minutes, then a request every 5 s each | 8 vCPU / 16 GB (Postgres on the same host) | **fits**: every user served, 95% of requests under 50 ms, no errors; host 40–55% busy, 11 GB of 16 GB used with a 5.8.801 reverse proxy |
+| 1,000, all at once (a reverse-proxy restart or upgrade under load) | 8 vCPU / 16 GB | fits once the server has the settings of `02-server-operations.md` §24: every user back within 2–3 minutes; without them, valid tokens were refused and the clients' address was blocked (§11.2) |
+
+Not measured: other sizes. Work from the per-user figures: with a 5.8.801 reverse proxy,
+1,000 users need about 9 GB for the reverse proxy alone, so 8 GB of RAM is not enough
+whatever the CPU; with a later one, 4 GB. CPU scales with users and with traffic. Measure
+your own during the pilot and divide:
+
+```bash
+RP=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' reverse-proxy)
+curl -s "http://$RP:9090/healthz" | grep sessions=        # tunnels running now
+sudo docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' reverse-proxy management caddy
+```
+
+**Before a pilot with hundreds of users** on a server installed before December 2026,
+apply `02-server-operations.md` §24 (Caddy idle timeout, Postgres connections, Caddy debug
+off). Without the first, every tunnel's Signal stream is cut once a minute (§11.2).
+
+**What users notice.**
+
+- The first request after a user's tunnel starts (the first of the day, or after an idle
+  hour) takes **3–5 s**, and up to about 12 s while many users arrive together: the tunnel
+  logs in, and the routing peer learns of the new peer on its next sync (at most 5 s
+  later) before it answers the tunnel's connection offer. Later requests take
+  milliseconds.
+- After a reverse-proxy **restart or upgrade**, every user's tunnel starts again on their
+  next request. With 1,000 API clients polling, all were back within 2–3 minutes, the
+  first request taking 30 s for half of them and up to 90 s for the last. Each tunnel
+  keeps its name and key across restarts (§10.3); the routing peer holds the old process's
+  connection for about 25 s, which is most of that tail. Restart the reverse proxy outside
+  busy hours.
+- Tunnels idle for 60 minutes stop (`--idle-timeout`) and free their memory.
+
+**Hardware notes.**
+
+- **Linux x86-64 only** (the image is linux/amd64). Full cores; avoid burstable instances
+  (`t3`, `B`-series) above a few hundred users: a restart under load spends their credits.
+- **Memory before CPU.** Of the four places above, only the reverse proxy's memory grows
+  steeply with users; give the host headroom for it (and no memory limit on the container
+  below the figures above: the process sizes its garbage collector to a limit and works
+  much harder near it).
+- **The routing peer** in front of the target can be small: 2 vCPU / 4 GB carried 1,000
+  users. It needs its kernel WireGuard (the default Linux client) and room for one peer
+  per user.
+- **One reverse proxy per address**: sessions live in memory (§13). More users than one
+  host carries means more application domains on more reverse proxies, not replicas of
+  one.
 
 ## 11. Troubleshooting
 
@@ -1120,6 +1188,10 @@ curl -sS -H "Authorization: Token $USER_TOKEN" https://<api-host>/api/users/curr
 | Verify says **points elsewhere** | the addresses shown | the record points at another server or an old IP; fix the record or the addresses in the row |
 | after a restart every user is sent through the Workplace again | expected (§10.4) | sessions live in memory; nothing to fix |
 | users of **another** name under the application domain (a peer name, an internal site) lose plain-HTTP access in one browser: it insists on `https://` | `dig +short <name> @1.1.1.1` shows the reverse proxy's address; the browser's history shows `https://` | the application domain overlaps a name space that is resolved inside tunnels (never use the peer DNS zone, §3), and a reverse proxy older than the September 2026 release sent `Strict-Transport-Security` on its 404, pinning the name in that browser; upgrade, fix the domain, and reset the site in the browser (`43-clientless-access-gateway.md` §11.3a) |
+| every user's tunnel loses Signal **once a minute**: the reverse proxy logs `gRPC Signal connection disconnected … RST_STREAM with error code: INTERNAL_ERROR` in waves 60 s apart, first requests are slow or `503 Connecting` | `sudo docker compose logs --since 5m caddy \| grep -c 'aborting with incomplete response'` (each line `reading: i/o timeout` on `/signalexchange.SignalExchange/ConnectStream`) | Caddy 2.11 and later cut a request body idle for 1 minute, and a Signal stream's request side carries only a heartbeat each minute. Every client of the server is affected, not only the reverse proxy. `02-server-operations.md` §24.2 |
+| after a reverse-proxy restart, or when many users arrive together: valid tokens get `401 credential refused`, then everyone from the same address gets **`429 Too many attempts`** for 5 minutes | `sudo docker compose logs --since 10m management \| grep -c 'too many clients already'` | the bundled Postgres ran out of connections (default 100, management may open 200); management 5.8.801 and earlier answer that as a refused token, and the reverse proxy counts it as a guess. `02` §24.4; then wait out the 5-minute block or restart the reverse proxy |
+| during a burst some answers are an **empty `200`**, or `404 There is no application at this address` for an application that exists | the access lines: `200 0B` | a reverse proxy at 5.8.801 or earlier under a management that answered slowly; later releases answer `503` with `Retry-After` instead. Upgrade (§10.4), and apply `02` §24 |
+| the reverse proxy uses far more memory than the users explain (about 9 MB each) | `sessions=` against `docker stats` (§10.5) | expected up to 5.8.801; later releases use about 4 MB per user. Size by §10.5, or upgrade |
 | the `reverse-proxy` container restarts | `logs --tail=50 reverse-proxy` | a start error in the command (`management URL …: want http(s)://host[:port]`), or `management not reachable yet` for 5 minutes, then exit: management is down |
 
 ### 11.3 Reading *Access Failed* correctly

@@ -7,6 +7,28 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.29.0 — 2026-12-10
+
+Published applications at scale, and tuning servers installed before December 2026. Minor:
+new procedures and sizing, from a 1,000-user load test of the reverse proxy on one server.
+
+- `02` §24 (new): **Tuning a server installed before December 2026**, step by step with
+  checks: Caddy `read_body_idle 5m` (Caddy 2.11+ cut every client's Signal stream once a
+  minute; restart, not reload; leave the `servers :80,:443` block alone), Caddy `debug` off,
+  bundled Postgres `max_connections=300` (100 ran out under load and management 5.8.801
+  answered refused tokens), external Postgres limits, log rotation, and what the next
+  `reverse-proxy` and `management` releases after 5.8.801 change. §2.2, §5 and §13 point
+  there; §5 now says raise Postgres rather than lower management's pool; §13: each
+  concurrent published-application user counts as a device.
+- `44` §10.5 rewritten as **Capacity and hardware**: cost per concurrent user in the
+  reverse proxy (about 9 MB up to 5.8.801, about 4 MB later), management, the routing peer
+  and the front door; 1,000 users on 8 vCPU / 16 GB measured (ramp and all-at-once);
+  first-request and restart timings; hardware notes; how to measure your own. §7: no
+  `read_body` on Caddy (it would cut every stream). §11.2: four new rows (Signal cut each
+  minute, 401/429 under load, empty 200/404 in a burst, memory per user).
+- `03` §4: the once-a-minute Signal reconnect and the 401-under-load rows; the Postgres
+  rows now raise `max_connections`. `01`, `19`: sizing with published applications.
+
 ## 4.28.0 — 2026-12-09
 
 Interactive authentication only, and Expire All Logins. Minor: new settings and procedures.

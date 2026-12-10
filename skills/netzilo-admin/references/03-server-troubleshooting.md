@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 38539
+chars: 39208
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
   chars: 1839
 - id: '2'
   title: A container is unhealthy or restarting
-  chars: 4656
+  chars: 4666
 - id: '3'
   title: Cannot log in to the dashboard
   chars: 3479
@@ -22,7 +22,7 @@ sections:
   chars: 2160
 - id: '4'
   title: Clients cannot connect to the server
-  chars: 3463
+  chars: 4141
 - id: 4a-signal-and-relay-stun-turn-dedicated
   title: 4a. Signal and relay (STUN/TURN) — dedicated diagnosis
   chars: 9109
@@ -31,7 +31,7 @@ sections:
   chars: 378
 - id: '5'
   title: Performance and load
-  chars: 3586
+  chars: 3567
 - id: '6'
   title: Disk full
   chars: 569
@@ -119,7 +119,7 @@ and rotate per `02-server-operations.md` §8.2.
 
 | Container | Log signature | Cause | Fix |
 |---|---|---|---|
-| `postgres` | `FATAL: … max_connections`, disk errors, `could not write` | disk full, too many clients | `df -h`; see §6; lower pool sizes (`02-server-operations.md` §5) |
+| `postgres` | `FATAL: … max_connections`, disk errors, `could not write` | disk full, too many clients | `df -h`; see §6; raise `max_connections` (`02-server-operations.md` §24.4) |
 | `postgres` | `database files are incompatible with server` | someone changed the `postgres:16` tag | restore the `postgres:16` tag; never bump major without dump/restore |
 | `management` | `failed creating Store: …` / `NETBIRD_STORE_ENGINE_POSTGRES_DSN is not set` | DSN env missing/edited, DB down | check `docker-compose.yml` management env; `docker compose ps db` |
 | `management` | `failed creating Store: …: database encryption: …`, or `EncryptionConfig.…` at start | database encryption on, and the key store is unreachable or refuses the key, or the block is incomplete or was removed | the reason after `database encryption:` is in the table of `52-database-encryption.md` §9. Never turn encryption off by editing `management.json` alone |
@@ -216,6 +216,8 @@ count, and the dashboard shows names again.
 |---|---|---|
 | `Management: Disconnected` | `curl -sS -o /dev/null -w "%{http_code}" https://<domain>/api/users` → 401 means management is fine | client network/proxy; certificate not trusted by the client OS (provided cert with missing intermediates → installer warns `fullchain.pem contains only the leaf certificate.`) |
 | `Signal: Disconnected` while management connected | `docker compose logs signal` | Caddy route `/signalexchange.SignalExchange/*` → `signal:10000`; restart signal |
+| Signal reconnects **once a minute** on every client: client log `gRPC Signal connection disconnected … RST_STREAM with error code: INTERNAL_ERROR` 60 s apart | `docker compose logs --since 5m caddy \| grep -c 'aborting with incomplete response'` (`reading: i/o timeout`) | Caddy 2.11+ cuts a request body idle for 1 minute; add `read_body_idle 5m` and restart Caddy (`02-server-operations.md` §24.2) |
+| API calls with valid PATs get `401` and devices fail to log in **only under load** (many reconnects, a reverse-proxy restart) | management log `too many clients already` | the bundled Postgres's 100 connections ran out; raise it to 300 (`02-server-operations.md` §24.4) |
 | `Relays: 0/2 Available` | `docker compose logs coturn`; `ss -lunp \| grep 3478` | open the required relay ports inbound: 3478/udp, 5349/tcp and the relay range 49152–65535/udp (`02-server-operations.md` §11 has the full required/optional list); behind 1:1 NAT add `external-ip=` to `turnserver.conf` (`02-server-operations.md` §12.4) |
 | TURN test from a browser (WebRTC trickle-ICE sample) shows no `relay` candidates | | same port problem, or the TURN credential in `management.json` (`TURNConfig.Turns[].Password`) differs from `turnserver.conf` `user=self:<pw>` (only if someone edited one of them) |
 | `peer is not registered` for all clients after a restore | restored DB is older than the peers' registrations | re-enrol the affected peers |
@@ -385,7 +387,7 @@ browser side in one step.
 
 | Symptom | Evidence | Fix |
 |---|---|---|
-| Dashboard slow, API timeouts | `docker stats`; management log `too many clients already` | lower `NETBIRD_DB_MAX_OPEN_CONNS`/`IDLE` (200/100 → 60/30) or raise Postgres `max_connections`; move to 4 vCPU/16 GB |
+| Dashboard slow, API timeouts | `docker stats`; management log `too many clients already` | raise Postgres `max_connections` to 300 (`02-server-operations.md` §24.4); size the server by §13 |
 | High CPU on management with many peers | `NB_SYNC_MAX_CONCURRENT=100` limits concurrent syncs per instance (code default 60 when unset; `NB_SYNC_JITTER_MS` spreads them, installer 1000); start-up logs `Sync rate limiter enabled: max_concurrent=N, max_jitter=Nms`. Since 5.6.648 logins do not take a sync slot, so a busy account's syncs no longer hold logins until the client gives up | expected under mass reconnect; increase instance size |
 | Logins or new devices slow in a burst (morning start, mass reconnect), clients retrying | management WARN `write lock acquisition took <N>ms for account <id>` (over 100 ms; visible at `info`); `registration of peer <key> abandoned: its client gave up while it waited`; on Kubernetes the pod at its CPU limit (`kubectl top pod`, throttling) while the node has idle cores | upgrade to 5.6.648+ (registrations are written in batches, syncs read without the account lock, logins skip the sync limiter); **remove a CPU limit** on management (`02` §13); then look at what else writes that account at the time (admin automation, IdP group sync) |
 | All admin changes and new registrations hang; existing tunnels keep working | management ERRO `waiting for Redis to take the cluster lock …`; `docker compose ps` / `kubectl get pods` shows Redis down | writes wait for Redis by design (nothing is lost): bring Redis back (`docker compose up -d redis`); reads keep working from Postgres meanwhile |

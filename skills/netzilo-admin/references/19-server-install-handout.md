@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 15932
+chars: 16110
 sections:
 - id: step-1-check-the-prerequisites
   title: Step 1 — Check the prerequisites
-  chars: 2403
+  chars: 2581
 - id: step-2-run-the-installer
   title: Step 2 — Run the installer
   chars: 416
@@ -67,6 +67,10 @@ Total time: about **5–10 minutes**.
 | Memory | 4 GB RAM | 8 GB RAM (16 GB with 4 vCPU) |
 | Disk | 40 GB | 40 GB SSD |
 | Access | `root` (or a user with `sudo`) | `root` |
+
+Published applications for many users at once need more: count each user with an
+application open as one more device online, and plan 8 vCPU / 16 GB for about 1,000 such
+users.
 
 **A domain name**
 

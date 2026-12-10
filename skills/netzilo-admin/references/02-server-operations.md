@@ -6,14 +6,14 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 128342
+chars: 137683
 sections:
 - id: '1'
   title: Know which layout you are on
   chars: 2380
 - id: '2'
   title: Service inventory and health
-  chars: 6237
+  chars: 6301
 - id: '3'
   title: Start / stop / restart
   chars: 1203
@@ -22,7 +22,7 @@ sections:
   chars: 30590
 - id: '5'
   title: Configuration changes
-  chars: 3094
+  chars: 3090
 - id: '6'
   title: Backup
   chars: 16884
@@ -46,7 +46,7 @@ sections:
   chars: 2828
 - id: '13'
   title: Capacity and sizing
-  chars: 5219
+  chars: 5779
 - id: '14'
   title: Decommission
   chars: 566
@@ -76,7 +76,10 @@ sections:
   chars: 7093
 - id: '23'
   title: '`management.json` reference'
-  chars: 3740
+  chars: 3746
+- id: '24'
+  title: Tuning a server installed before December 2026
+  chars: 8715
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -219,8 +222,9 @@ Marketplace-image host logs: `/var/log/netzilo-firstboot.log`,
 `journalctl -u netzilo-firstboot`, `journalctl -u netzilo-first-login`,
 `/var/log/netzilo-metering.log`.
 
-**No log rotation is configured.** Zitadel runs at `debug` log level and Caddy has
-`debug` enabled; Docker's default json-file driver grows unbounded. Check
+**No log rotation is configured.** Zitadel runs at `debug` log level, and servers
+installed before December 2026 also have Caddy's `debug` on (turn it off: §24.3);
+Docker's default json-file driver grows unbounded. Check
 `sudo du -sh /var/lib/docker/containers/*/` periodically. Fix (safe, no data impact):
 add to `/etc/docker/daemon.json`
 
@@ -786,12 +790,11 @@ cd "$C" && sudo docker compose up -d --force-recreate <service>
 **Do not** edit `management.json` OIDC/issuer fields, `zitadel.env` domain fields or
 `Caddyfile` site names to "move" the server to a new domain — see §8.
 
-The bundled Postgres has `max_connections=100`; Zitadel uses up to 20 and management up
-to 200 configured — under heavy load management can exhaust connections. If
-you see `too many clients already` in management logs, lower
-`NETBIRD_DB_MAX_OPEN_CONNS` to 60 and `NETBIRD_DB_MAX_IDLE_CONNS` to 30, or raise
-Postgres `max_connections` via `command: ["postgres", "-c", "max_connections=300"]` on
-the `db` service (needs ~2× RAM headroom).
+The bundled Postgres of installs since December 2026 has `max_connections=300`; older
+installs keep Postgres's default of 100 against management's 200 and Zitadel's 20, and
+under load management runs out (`too many clients already`, and with management 5.8.801
+or earlier, valid tokens refused). Raise Postgres rather than lowering management's pool:
+§24.4. Lower the pool only for an external database whose limit you cannot raise.
 
 Management server startup flags in use (from `docker-compose.yml` `command:`):
 `--port 80 --log-file console --log-level info --disable-anonymous-metrics=true
@@ -1528,6 +1531,14 @@ within 60 s.
   4 vCPU / 8 GB = AWS `c6i.xlarge`, Azure `Standard_F4s_v2` (or 16 GB: `m6i.xlarge`,
   `Standard_D4s_v5`); 8 vCPU / 16 GB = AWS `c6i.2xlarge`, Azure `Standard_F8s_v2` (or
   32 GB: `m6i.2xlarge`, `Standard_D8s_v5`).
+- **Published applications add devices.** Each user with a published application open
+  is a peer of the reverse proxy (`vp-<n>-RPROXY`) and counts as one more concurrent
+  device here; the reverse proxy itself needs memory per user on top
+  (`44-published-applications.md` §10.5: 1,000 users fit on 8 vCPU / 16 GB with
+  everything on one host).
+- **Servers installed before December 2026** need the settings of §24 before they carry
+  these loads: without them Signal streams are cut every minute and a burst of logins
+  exhausts the database's connections.
 - **On Kubernetes** one Management pod with its cache (L1) follows the same figures with
   TLS on the ingress controller instead of the host; give the ingress controller its own CPU
   (§21.5). Several Management replicas add availability, not capacity for one account
@@ -2112,3 +2123,177 @@ skill describes elsewhere link there.
 
 Environment variables of the Management container that change behaviour: `NB_SERVER_NETWORK_MAP`
 (§22.1) and the multi-replica settings (§21.3).
+
+---
+
+## 24. Tuning a server installed before December 2026
+
+Servers installed with the compose engine before December 2026 (on-prem one-liner, AWS and
+Azure images) carry three settings that hold up at a few hundred devices and fail under
+load: Caddy cuts every client's Signal stream once a minute, the bundled Postgres runs out
+of connections when many logins arrive together, and Caddy logs every request at debug
+level. An upgrade does not change them (§4.9): `docker-compose.yml` and the `Caddyfile`
+are written once, at install. Apply this section to any such server, and before any pilot
+with hundreds of users of published applications (`44-published-applications.md` §10.5).
+Each step is independent, safe to repeat, and touches no data.
+
+### 24.1 Check what the server has
+
+```bash
+if [ -f /opt/netzilo/run/docker-compose.yml ]; then C=/opt/netzilo/run; else C=/opt/netzilo; fi
+cd "$C"
+sudo docker exec caddy caddy version
+grep -q read_body_idle Caddyfile && echo "Caddy idle timeout: set" || echo "Caddy idle timeout: MISSING (24.2)"
+grep -qE '^\s*debug\s*$' Caddyfile && echo "Caddy debug log: ON (24.3)" || echo "Caddy debug log: off"
+grep -q max_connections docker-compose.yml && echo "Postgres max_connections: set" || echo "Postgres max_connections: default 100 (24.4)"
+sudo docker compose logs --since 5m caddy 2>/dev/null | grep -c 'aborting with incomplete response'
+sudo docker compose logs --since 1h management 2>/dev/null | grep -c 'too many clients already'
+```
+
+The last two counts are the symptoms: Signal streams Caddy cut in the last 5 minutes
+(more than a handful means §24.2 is missing), and logins refused for lack of a database
+connection in the last hour (anything above 0 means §24.4). The first line matters for
+§24.2: Caddy **2.11 or later** (the compose installs run `caddy:latest`) has the
+1-minute default.
+
+### 24.2 Caddy: keep Signal streams open (`read_body_idle`)
+
+**Symptom.** Every client's Signal connection drops and reconnects once a minute: the
+client log shows `gRPC Signal connection disconnected - State: READY, Error: … stream
+terminated by RST_STREAM with error code: INTERNAL_ERROR` every 60 s, and Caddy logs
+`aborting with incomplete response` with `reading: i/o timeout` for
+`/signalexchange.SignalExchange/ConnectStream`. Peers that are not connected yet are
+slower to connect (an offer can arrive while the stream is down), and the reverse proxy,
+which holds one Signal stream per published-application user, multiplies the reconnects.
+
+**Cause.** Caddy 2.11 aborts a request whose body sends nothing for 1 minute
+(`read_body_idle`, a new default). A Signal stream is a request body that never ends; on
+an idle connection it carries only the client's heartbeat, once a minute.
+
+**Fix.** Add a `servers` block with a longer idle timeout to the global options, the
+block between the first `{` and its `}` at the top of the Caddyfile, then reload:
+
+```bash
+cd "$C"
+sudo cp Caddyfile Caddyfile.bak-$(date +%Y%m%d)
+grep -q read_body_idle Caddyfile || sudo sed -i '0,/^{$/s//{\n  servers {\n    timeouts {\n      read_body_idle 5m\n    }\n  }/' Caddyfile
+head -12 Caddyfile
+sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+sudo docker exec caddy caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null | grep -o '"read_idle_timeout":[0-9]*'
+sudo docker compose restart caddy
+```
+
+The result is `"read_idle_timeout":300000000000` (5 minutes). The top of the file reads:
+
+```
+{
+  servers {
+    timeouts {
+      read_body_idle 5m
+    }
+  }
+  servers :80,:443 {
+    protocols h1 h2c
+  }
+  …
+```
+
+- A stalled upload is still cut, after 5 minutes instead of 1: the slowloris protection
+  stays.
+- Leave the `servers :80,:443 { protocols h1 h2c }` block as it is. Caddy reads
+  `:80,:443` as one address that matches no listener, so the block does nothing. Do
+  **not** "fix" it to `servers :443` or `servers`: `protocols h1 h2c` on 443 turns off
+  HTTP/2 over TLS, and every gRPC client (management, Signal) stops connecting.
+- Do not add `read_body` (a total body timeout): it would cut every Signal and management
+  stream at that age.
+- Restart Caddy rather than reload it: a reload keeps the open connections on the old
+  setting, and a client keeps its connection, so its stream would go on being cut. The
+  restart drops every connection for a few seconds; clients and tunnels reconnect by
+  themselves. Check one peer's client log after 5 minutes:
+  `grep 'Signal connection disconnected' /var/log/netzilo/client.log | tail -3` shows no
+  new lines.
+
+### 24.3 Caddy: turn the debug log off
+
+The `debug` line in the Caddyfile's global options logs every proxied request with its
+headers: on a test server about 1 GB in 90 minutes at 200 requests per second, into a
+Docker log without rotation (§2.2). It costs little CPU; it fills the disk.
+
+```bash
+cd "$C"
+sudo sed -i '/^  debug$/d' Caddyfile
+grep -nE '^\s*debug\s*$' Caddyfile || echo "debug: off"
+sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+Caddy still logs errors and warnings. For a diagnosis put `debug` back as the first line
+inside the global `{ }`, reload, and remove it afterwards. Add log rotation as well (§2.2):
+Zitadel also logs at debug level.
+
+### 24.4 Postgres: room for management's connections
+
+**Symptom.** Under load (many devices reconnecting after a restart, a burst of logins, a
+reverse-proxy restart with hundreds of users), management logs `failed to connect to
+host=postgres …: FATAL: sorry, too many clients already (SQLSTATE 53300)`. With
+management 5.8.801 and earlier the failed lookups come back to clients as **refused
+tokens**: PAT calls get `401 token invalid`, devices fail to log in, and the reverse proxy
+counts the refusals as guesses and blocks the clients' address for 5 minutes
+(`44-published-applications.md` §11.2). Later releases answer `500` (API) or
+`Unavailable` (device login), which clients retry.
+
+**Cause.** The bundled Postgres keeps its default `max_connections=100`; management may
+open 200 (`NETBIRD_DB_MAX_OPEN_CONNS`) and Zitadel 20.
+
+**Fix (bundled `db` service).** Raise Postgres, do not lower management: management used
+up to 125 connections at 6,000 devices (§13).
+
+```bash
+cd "$C"
+sudo cp docker-compose.yml docker-compose.yml.bak-$(date +%Y%m%d)
+grep -q max_connections docker-compose.yml || sudo sed -i 's/^    container_name: postgres$/&\n    command: ["postgres", "-c", "max_connections=300"]/' docker-compose.yml
+grep -n -A1 'container_name: postgres' docker-compose.yml
+sudo docker compose up -d db
+sudo docker exec postgres psql -U postgres -Atc 'show max_connections'     # 300
+sudo docker compose restart management zitadel
+```
+
+Recreating `db` restarts the database: a few seconds of `502`/`503` from the API while
+management and Zitadel reconnect; restarting them afterwards clears pooled connections
+that broke. 300 connections need no more memory at rest; under load each active one
+takes a few MB. `-U postgres` is the installer's database user; if `POSTGRES_USER` in
+the compose file differs, use that.
+
+**External Postgres** (`NETZILO_DB_MODE=external`, managed databases): `max_connections`
+is the provider's setting, often 100 or less on small tiers. It must exceed management's pool plus Zitadel's plus about 10: either raise it
+at the provider (250 or more) or lower `NETBIRD_DB_MAX_OPEN_CONNS` to the limit minus 40
+and `NETBIRD_DB_MAX_IDLE_CONNS` to half of that (§5), then
+`sudo docker compose up -d --force-recreate management`.
+
+### 24.5 Log rotation
+
+Add Docker's log rotation (§2.2) if `cat /etc/docker/daemon.json` shows no `max-size`;
+until then the containers' logs grow without bound.
+
+### 24.6 Releases that carry the rest
+
+Two fixes are in the software, not in the configuration. They reach a server with the
+next update of the components (§4.2), after 5.8.801:
+
+| Component | What changes |
+|---|---|
+| `reverse-proxy` | memory per published-application user from about 9 MB to about 4 MB; tunnels start without slowing as their number grows; during a burst no empty `200` answers and no `404` for a published name (it answers `503` with `Retry-After` while management cannot be asked); one credential check per new user instead of two, at most 32 at a time |
+| `management` | a database that cannot answer a token check yields `500` (API) or `Unavailable` (device login), never a refused token |
+
+The first line of each container's log names its version.
+
+### 24.7 After the changes
+
+```bash
+cd "$C"
+sleep 300
+sudo docker compose logs --since 5m caddy | grep -c 'aborting with incomplete response'     # 0
+sudo docker compose ps
+```
+
+Then the end-to-end gates of §2.1. For published applications, the API check of
+`44-published-applications.md` §11.1 with a user's token.

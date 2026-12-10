@@ -6,11 +6,11 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 42271
+chars: 42474
 sections:
 - id: '0'
   title: What gets installed (all paths)
-  chars: 6120
+  chars: 6323
 - id: '1'
   title: Path A — On-prem / any Linux server (one-liner)
   chars: 14802
@@ -119,7 +119,10 @@ Sizing (`02-server-operations.md` §13), by **concurrent devices** (clients conn
 the same moment, not users or registered devices): minimum 2 vCPU / 4 GB RAM / 40 GB disk;
 up to about 1,000 concurrent devices 2 vCPU / 8 GB; up to about 3,000 4 vCPU / 8 GB with
 Postgres on its own server (16 GB with Postgres on the host); up to about 6,000 8 vCPU /
-16 GB with Postgres separate. Ask the customer for their peak of devices online at once. The installer does not check CPU, memory or disk; a host
+16 GB with Postgres separate. Ask the customer for their peak of devices online at once. With
+published applications, add each user who has one open at the same moment as a device, plus
+reverse-proxy memory per user (`44-published-applications.md` §10.5: 1,000 such users on
+8 vCPU / 16 GB). The installer does not check CPU, memory or disk; a host
 below 4 GB RAM shows up as Zitadel failing to start (§6).
 
 Firewall inbound (`02-server-operations.md` §11 is the reference): **required** `443/tcp`
