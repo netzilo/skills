@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 137683
+chars: 140440
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -22,7 +22,7 @@ sections:
   chars: 30590
 - id: '5'
   title: Configuration changes
-  chars: 3090
+  chars: 3120
 - id: '6'
   title: Backup
   chars: 16884
@@ -79,7 +79,7 @@ sections:
   chars: 3746
 - id: '24'
   title: Tuning a server installed before December 2026
-  chars: 8715
+  chars: 11442
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -792,8 +792,8 @@ cd "$C" && sudo docker compose up -d --force-recreate <service>
 
 The bundled Postgres of installs since December 2026 has `max_connections=300`; older
 installs keep Postgres's default of 100 against management's 200 and Zitadel's 20, and
-under load management runs out (`too many clients already`, and with management 5.8.801
-or earlier, valid tokens refused). Raise Postgres rather than lowering management's pool:
+under load management runs out (`too many clients already`, and with a management image built before 10 December 2026,
+12:00 UTC, valid tokens refused). Raise Postgres rather than lowering management's pool:
 §24.4. Lower the pool only for an external database whose limit you cannot raise.
 
 Management server startup flags in use (from `docker-compose.yml` `command:`):
@@ -2129,12 +2129,14 @@ Environment variables of the Management container that change behaviour: `NB_SER
 ## 24. Tuning a server installed before December 2026
 
 Servers installed with the compose engine before December 2026 (on-prem one-liner, AWS and
-Azure images) carry three settings that hold up at a few hundred devices and fail under
-load: Caddy cuts every client's Signal stream once a minute, the bundled Postgres runs out
-of connections when many logins arrive together, and Caddy logs every request at debug
-level. An upgrade does not change them (§4.9): `docker-compose.yml` and the `Caddyfile`
+Azure images) carry settings that hold up at a few hundred devices and fail under load:
+Caddy cuts every client's Signal stream once a minute, the bundled Postgres runs out of
+connections when many logins arrive together, Caddy logs every request at debug level, and
+the clientless gateway cannot keep its browser sessions' peers across restarts. An upgrade does not change them (§4.9): `docker-compose.yml` and the `Caddyfile`
 are written once, at install. Apply this section to any such server, and before any pilot
-with hundreds of users of published applications (`44-published-applications.md` §10.5).
+with hundreds of users of published applications or the clientless gateway
+(`44-published-applications.md` §10.5, `43-clientless-access-gateway.md` §10.6). Update
+the images as well (§24.7).
 Each step is independent, safe to repeat, and touches no data.
 
 ### 24.1 Check what the server has
@@ -2146,6 +2148,8 @@ sudo docker exec caddy caddy version
 grep -q read_body_idle Caddyfile && echo "Caddy idle timeout: set" || echo "Caddy idle timeout: MISSING (24.2)"
 grep -qE '^\s*debug\s*$' Caddyfile && echo "Caddy debug log: ON (24.3)" || echo "Caddy debug log: off"
 grep -q max_connections docker-compose.yml && echo "Postgres max_connections: set" || echo "Postgres max_connections: default 100 (24.4)"
+grep -q '^  gateway:' docker-compose.yml && { grep -q DAC_OVERRIDE docker-compose.yml && echo "gateway DAC_OVERRIDE: set" || echo "gateway DAC_OVERRIDE: MISSING (24.6)"; }
+for i in net-management net-gateway net-reverse-proxy; do sudo docker image inspect ghcr.io/netzilo/$i:latest -f "$i image built {{.Created}}" 2>/dev/null; done   # before 2026-12-10T12:00Z: 24.7
 sudo docker compose logs --since 5m caddy 2>/dev/null | grep -c 'aborting with incomplete response'
 sudo docker compose logs --since 1h management 2>/dev/null | grep -c 'too many clients already'
 ```
@@ -2235,10 +2239,10 @@ Zitadel also logs at debug level.
 **Symptom.** Under load (many devices reconnecting after a restart, a burst of logins, a
 reverse-proxy restart with hundreds of users), management logs `failed to connect to
 host=postgres …: FATAL: sorry, too many clients already (SQLSTATE 53300)`. With
-management 5.8.801 and earlier the failed lookups come back to clients as **refused
+management images built before 10 December 2026, 12:00 UTC (§24.7) the failed lookups come back to clients as **refused
 tokens**: PAT calls get `401 token invalid`, devices fail to log in, and the reverse proxy
 counts the refusals as guesses and blocks the clients' address for 5 minutes
-(`44-published-applications.md` §11.2). Later releases answer `500` (API) or
+(`44-published-applications.md` §11.2). Later images answer `500` (API) or
 `Unavailable` (device login), which clients retry.
 
 **Cause.** The bundled Postgres keeps its default `max_connections=100`; management may
@@ -2274,19 +2278,49 @@ and `NETBIRD_DB_MAX_IDLE_CONNS` to half of that (§5), then
 Add Docker's log rotation (§2.2) if `cat /etc/docker/daemon.json` shows no `max-size`;
 until then the containers' logs grow without bound.
 
-### 24.6 Releases that carry the rest
+### 24.6 Gateway: keep its session peers (`DAC_OVERRIDE`)
 
-Two fixes are in the software, not in the configuration. They reach a server with the
-next update of the components (§4.2), after 5.8.801:
+**Symptom.** After every restart of the `gateway` container each browser gets a new
+`vp-<n>-PROXY` peer, the Peers list fills with offline ones, and the gateway logs
+`proxy-guests.json.tmp: open …: permission denied`. **Cause.** The compose file runs the
+gateway as root (to read the TLS key) with every capability dropped; its data volume
+belongs to the image's user (65532), and root without `DAC_OVERRIDE` cannot write there.
+
+```bash
+cd "$C"
+sudo cp docker-compose.yml docker-compose.yml.bak-$(date +%Y%m%d)
+grep -q DAC_OVERRIDE docker-compose.yml || sudo sed -i '/^  gateway:$/,/^  [a-z-]*:$/{/^      - ALL$/a\    cap_add:\n      - DAC_OVERRIDE
+}' docker-compose.yml
+sed -n '/^  gateway:/,/security_opt/p' docker-compose.yml     # cap_drop ALL, then cap_add DAC_OVERRIDE
+sudo docker compose up -d gateway
+sleep 60; sudo docker compose logs --since 2m gateway | grep -c 'permission denied'   # 0
+```
+
+Only the gateway service changes; recreating it drops the browsers' sessions for a few
+seconds. `no-new-privileges` stays, and no other capability is added.
+
+### 24.7 Releases that carry the rest
+
+Some fixes are in the software, not in the configuration. They reach a server with the
+next update of the components (§4.2, or `--upgrade` §4.10). The version stays `5.8.801`;
+tell the builds apart by the image's creation time, after **10 December 2026, 12:00 UTC**:
+
+```bash
+for i in net-management net-gateway net-reverse-proxy; do
+  sudo docker image inspect ghcr.io/netzilo/$i:latest -f "$i {{.Created}}" 2>/dev/null
+done
+```
 
 | Component | What changes |
 |---|---|
+| `management` | a device, browser session or published-application tunnel whose login expired (scheduled expiry, **Expire All Logins**, a sign-out) and that signs in again is reachable by its peers at once; before, they kept their old map until an unrelated change (a peer logged `wrongly addressed message` for its key). An administrator's rename of a peer reaches the other peers at once. A database that cannot answer a token check yields `500` (API) or `Unavailable` (device login), never a refused token |
+| `gateway` | memory per browser session from about 14 MB to about 4 MB (1,000 sessions: 3.8 GB, where the older image was killed out of memory at 14 GB); a new session's first requests wait for its route instead of answering `403` (`43-clientless-access-gateway.md` §10.6) |
 | `reverse-proxy` | memory per published-application user from about 9 MB to about 4 MB; tunnels start without slowing as their number grows; during a burst no empty `200` answers and no `404` for a published name (it answers `503` with `Retry-After` while management cannot be asked); one credential check per new user instead of two, at most 32 at a time |
-| `management` | a database that cannot answer a token check yields `500` (API) or `Unavailable` (device login), never a refused token |
 
-The first line of each container's log names its version.
+Until management is updated, a user cut off after a login expiry gets through once
+anything changes for every peer: save any policy unchanged.
 
-### 24.7 After the changes
+### 24.8 After the changes
 
 ```bash
 cd "$C"

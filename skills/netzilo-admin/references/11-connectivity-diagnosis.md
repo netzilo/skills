@@ -8,7 +8,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 28505
+chars: 37354
 sections:
 - id: '0'
   title: Classify the target (2 minutes)
@@ -39,7 +39,10 @@ sections:
   chars: 3969
 - id: '9'
   title: Report template
-  chars: 1261
+  chars: 1262
+- id: '10'
+  title: 'Through the gateway or the reverse proxy: session peer to target'
+  chars: 8848
 ---
 # Netzilo — End-to-End Connectivity Diagnosis ("Host X is unreachable")
 
@@ -450,3 +453,133 @@ Netzilo; two events at the same time are not yet cause and effect; two resolvers
 disagree do not prove the client's DNS is missing; a route lookup that misses does not
 exclude direct peer traffic. An HTTP endpoint that answers with an expected 401 is
 reachable; only a connection failure (refused, timeout, TLS error) is not.
+
+## 10. Through the gateway or the reverse proxy: session peer to target
+
+A browser behind the clientless gateway (`43-clientless-access-gateway.md`) or a user of a
+published application (`44-published-applications.md`) reaches a target through a
+**session peer**: `vp-<n>-PROXY` (gateway; one per user and browser) or `vp-<n>-RPROXY`
+(reverse proxy; one per user). It is an ordinary peer of the user's account, with the
+user's groups, but it runs inside the gateway or reverse-proxy process: there is no shell
+and no `netzilo status` for it, and its log lines are in that container's log, mixed with
+every other session's. In the sections above it is **A**; the target, or the routing peer
+in front of it, is the remote side. Work in this order and stop at the first finding.
+
+### 10.1 Reproduce it without a browser
+
+Through the gateway, any label other than the extension's (`netzilo`) needs no posture
+assertion; the first request starts a session (5–15 s), later ones take milliseconds:
+
+```bash
+export TOKEN=nzl_...   # the affected user's PAT or a fresh identity-provider token; never into a ticket
+for i in 1 2 3; do
+  curl -sS -o /dev/null -w '%{http_code} %{time_total}s\n' -m 40 \
+    --proxy "https://<gateway>:8443" --proxy-user "diag:$TOKEN" "http://<target>:<port>/"
+done
+```
+
+This starts a session of its own for that user (label `diag`), apart from the browser's;
+it ends after the idle timeout. Through the reverse proxy: `44-published-applications.md`
+§11.1 with the user's token. `unset TOKEN` afterwards.
+
+| Answer | Meaning | Next |
+|---|---|---|
+| `200` (or the target's own status) | the path works for this user now | if the browser still fails, it is the browser's session or the extension (`43` §11.2–11.4) |
+| `407` / `401` | the credential was refused | not connectivity: `43` §11.3, `44` §11.2 |
+| `403` from the gateway | nothing routes the address for the user (a current gateway waits up to 20 s for a new session's route first) | §3 and §4 with the **user's** groups |
+| `503` (`Connecting`, `Retry-After`) | the session or its route is not up yet | §10.3, §10.4 |
+| `504` after about 20 s, or a timeout | the route exists, the connection to the target or its routing peer never completed | §10.3, then §10.4 |
+| `502` | the target or routing peer refused the connection | §5 on the routing peer, then the target itself |
+
+### 10.2 Find the session peer
+
+The container logs one `ready` line per session start:
+
+```bash
+# compose
+sudo docker compose logs --since 2h gateway       | grep -E 'session vp-[0-9]+-PROXY \(<email>\) ready'
+sudo docker compose logs --since 2h reverse-proxy | grep -E 'session vp-[0-9]+-RPROXY \(<email>\) ready'
+# Kubernetes
+kubectl logs deploy/net-gateway --since=2h       | grep -E '\(<email>\) ready'
+kubectl logs deploy/net-reverse-proxy --since=2h | grep -E '\(<email>\) ready'
+# e.g. gateway: session vp-8-RPROXY (sarah@example.com) ready: peer 100.95.91.242/16 vp-8-rproxy.netzilo.network, …
+```
+
+Then its state at management (`connected`, `login_expired`, `last_login`, `groups`):
+
+```bash
+curl -sS -H "Authorization: Token $ADMIN_TOKEN" https://<api-host>/api/peers \
+  | jq '.[] | select(.name=="vp-8-RPROXY") | {id, ip, dns_label, connected, login_expired, last_login, groups: [.groups[].name]}'
+```
+
+The API does not show peer keys; the logs on both sides name peers by WireGuard public
+key. A host prints its own with `sudo netzilo status --json | jq -r .publicKey`; another
+peer's key is in `sudo netzilo status -d` under its IP.
+
+### 10.3 Read the session side (the gateway or reverse-proxy log)
+
+```bash
+sudo docker compose logs --since 30m <gateway|reverse-proxy> 2>&1 \
+  | grep -E 'level=(warning|error)' | sed -E 's/time="[^"]*"//' | sort | uniq -c | sort -rn | head -20
+```
+
+| Line | Meaning | Next |
+|---|---|---|
+| `The network [<prefix>] has not been assigned a routing peer as no peers from the list [<key>] are currently connected` | the session has the route; its routing peer is not connected yet | normal for a few seconds after the session starts; persisting: §10.4 on that routing peer |
+| `failed to dial via Netzilo route <name>:<port>: context deadline exceeded` | a request waited for that route and gave up | §10.4 |
+| `failed to establish connection to peer <key>: connection to peer <key> timed out after 37.039s`, repeating every ~38 s for the **same** key | the session keeps offering a connection to that peer and gets no answer | §10.4 on the host whose `publicKey` is `<key>`: usually it does not know the session peer |
+| `destination is not routable through the tunnel` (debug) or `403` | no route or policy gives the user's groups this address | §3, §4 |
+| `Route ACL check for <ip> … drop=true` (debug) | the session's policy dropped it | §3; activity *Peer access blocked* names the check |
+| `failed to login to Management Service: … peer login has expired`, then `peer has been successfully registered` | the session peer's login had expired and was renewed | expected after Expire All Logins or a login expiry; if the target still does not answer: §10.5 |
+| `gRPC Signal connection disconnected … RST_STREAM with error code: INTERNAL_ERROR` in waves 60 s apart | the server's Caddy cuts Signal streams | `02-server-operations.md` §24.2 |
+
+A reverse proxy's access line gives each request's status and time; the Workplace dialog's
+`GET <app>/.netzilo/status` answering `200 23B` after `3s`, over and over, means the
+session's tunnel cannot reach the target (a `200 18B` is ready).
+
+### 10.4 Read the target side (shell on the target or its routing peer)
+
+```bash
+sudo netzilo status -d | grep -B1 -A12 '<session IP or vp-n name>'      # listed? Status? Last WireGuard handshake?
+L=/var/log/netzilo/client.log
+sudo grep -F '<session key>' $L | tail -20
+sudo grep 'Network map from management at serial' $L | tail -5
+```
+
+| What you see | Meaning | Next |
+|---|---|---|
+| the session peer is **not listed** in `status -d`, and the log has `error while handling message of Peer [key: <session key>] error: [wrongly addressed message …]` | this host has no peer for the session: management has not given it the session in its map. "Wrongly addressed" means "an offer from a peer I don't know", not a wrong key | look for `🔄 Auto-sync triggered for unknown peer <first 8 of key>` then `✅ Auto-sync completed` |
+| that auto-sync completed **without** a `Network map from management at serial` line right after it, and the serial stays the same | management answered "unchanged": the host is not told about the session peer. The host runs one auto-sync per unknown key, then ignores it | §10.5 |
+| a new `Network map … at serial` line appears and the next offer connects (`ICE connection state changed to Connected`, `connection established successfully`) | recovered; how long it took is the delay | if it took minutes after a login renewal: §10.5 |
+| listed, `Status: Connecting` or `Disconnected` | the host knows the session but the connection does not come up | §2 (ICE, relays, the `failed to establish connection` lines on both sides) |
+| listed, `Connected`, yet the request fails | the tunnel is up; the problem is beyond it | §5 (forwarding, masquerade, firewall of the routing peer), then the target's own firewall and service |
+
+### 10.5 Management: why the target was not told
+
+```bash
+# compose: management's log for the session peer's key
+sudo docker compose logs --since 2h management | grep -F '<session key>'
+# Kubernetes
+kubectl logs deploy/net-management --since=2h | grep -F '<session key>'
+```
+
+- `failed logging in peer <key>: peer login has expired, please log in once more`, then
+  `peer <key> authenticated via …`: the session peer was expired (Expire All Logins, a
+  scheduled expiry, a sign-out) and renewed. With a management image built before
+  10 December 2026, 12:00 UTC the renewal was not announced to other peers until an
+  unrelated change moved the account's network serial, so the target kept a map without the
+  session (§10.4). **Workaround:** save any policy unchanged: every peer's next sync
+  (within 30 s) carries the session again. **Fix:** update management
+  (`02-server-operations.md` §24.7).
+- The session peer is still `login_expired: true` (§10.2) and not renewing: the session
+  cannot sign in; `43` §11.3 / `44` §11.2 for the credential.
+- `Peer access blocked` events for the session peer: a policy's posture check excludes it
+  from the target's map (§3; `43` §3.4, `44` §4.1).
+- None of these: compare the user's groups with the policy and route (§3, §4); a session
+  peer has the user's groups and nothing else.
+
+### 10.6 Report
+
+Add to the §9 report: the session peer (name, IP, key), when it started (`ready` line),
+the §10.1 answers with times, the session-side lines (§10.3), the target-side lines with
+the serial before and after (§10.4), and management's lines for the key (§10.5).

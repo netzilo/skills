@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 98326
+chars: 98807
 sections:
 - id: '1'
   title: How it works
@@ -49,10 +49,10 @@ sections:
   chars: 3025
 - id: '10'
   title: Operating it
-  chars: 14257
+  chars: 14358
 - id: '11'
   title: Troubleshooting
-  chars: 17038
+  chars: 17418
 - id: '12'
   title: Supporting a user who cannot open an application
   chars: 3904
@@ -1045,7 +1045,7 @@ and it lands in four places:
 
 | Where | Cost per concurrent user | Measured at 1,000 users |
 |---|---|---|
-| **reverse proxy**, memory | about 9 MB on releases up to 5.8.801; about 4 MB on later releases | 8.8 GB (5.8.801); 4 GB (later) |
+| **reverse proxy**, memory | about 9 MB with images built before 10 December 2026, 12:00 UTC; about 4 MB after (`02-server-operations.md` §24.7) | 8.8 GB (older image); 4 GB (current) |
 | **reverse proxy**, CPU | small at rest; ICE keepalives, WireGuard and the requests themselves | 1.1–2.2 cores at 200 requests/s |
 | **management** | the tunnel is a peer: it logs in, keeps an update stream and syncs every 30 s, like any concurrent device | 0.6–1.2 cores in steady state, up to 2.6 while users arrive |
 | **the routing peer** in front of the target | one WireGuard peer and one ICE agent per user | 2 vCPU / 4 GB routing peer: 0.4 cores, 360 MB, 1,000 of 1,000 connected |
@@ -1059,12 +1059,12 @@ as one more device**, then add the reverse proxy's memory:
 
 | Concurrent published-application users | Server, everything on one host | Result |
 |---|---|---|
-| 1,000, arriving over 5 minutes, then a request every 5 s each | 8 vCPU / 16 GB (Postgres on the same host) | **fits**: every user served, 95% of requests under 50 ms, no errors; host 40–55% busy, 11 GB of 16 GB used with a 5.8.801 reverse proxy |
+| 1,000, arriving over 5 minutes, then a request every 5 s each | 8 vCPU / 16 GB (Postgres on the same host) | **fits**: every user served, 95% of requests under 50 ms, no errors; host 40–55% busy, 11 GB of 16 GB used with an older reverse-proxy image |
 | 1,000, all at once (a reverse-proxy restart or upgrade under load) | 8 vCPU / 16 GB | fits once the server has the settings of `02-server-operations.md` §24: every user back within 2–3 minutes; without them, valid tokens were refused and the clients' address was blocked (§11.2) |
 
-Not measured: other sizes. Work from the per-user figures: with a 5.8.801 reverse proxy,
-1,000 users need about 9 GB for the reverse proxy alone, so 8 GB of RAM is not enough
-whatever the CPU; with a later one, 4 GB. CPU scales with users and with traffic. Measure
+Not measured: other sizes. Work from the per-user figures: with a reverse-proxy image built
+before 10 December 2026, 12:00 UTC, 1,000 users need about 9 GB for the reverse proxy alone,
+so 8 GB of RAM is not enough whatever the CPU; with a current one, 4 GB. CPU scales with users and with traffic. Measure
 your own during the pilot and divide:
 
 ```bash
@@ -1189,10 +1189,15 @@ curl -sS -H "Authorization: Token $USER_TOKEN" https://<api-host>/api/users/curr
 | after a restart every user is sent through the Workplace again | expected (§10.4) | sessions live in memory; nothing to fix |
 | users of **another** name under the application domain (a peer name, an internal site) lose plain-HTTP access in one browser: it insists on `https://` | `dig +short <name> @1.1.1.1` shows the reverse proxy's address; the browser's history shows `https://` | the application domain overlaps a name space that is resolved inside tunnels (never use the peer DNS zone, §3), and a reverse proxy older than the September 2026 release sent `Strict-Transport-Security` on its 404, pinning the name in that browser; upgrade, fix the domain, and reset the site in the browser (`43-clientless-access-gateway.md` §11.3a) |
 | every user's tunnel loses Signal **once a minute**: the reverse proxy logs `gRPC Signal connection disconnected … RST_STREAM with error code: INTERNAL_ERROR` in waves 60 s apart, first requests are slow or `503 Connecting` | `sudo docker compose logs --since 5m caddy \| grep -c 'aborting with incomplete response'` (each line `reading: i/o timeout` on `/signalexchange.SignalExchange/ConnectStream`) | Caddy 2.11 and later cut a request body idle for 1 minute, and a Signal stream's request side carries only a heartbeat each minute. Every client of the server is affected, not only the reverse proxy. `02-server-operations.md` §24.2 |
-| after a reverse-proxy restart, or when many users arrive together: valid tokens get `401 credential refused`, then everyone from the same address gets **`429 Too many attempts`** for 5 minutes | `sudo docker compose logs --since 10m management \| grep -c 'too many clients already'` | the bundled Postgres ran out of connections (default 100, management may open 200); management 5.8.801 and earlier answer that as a refused token, and the reverse proxy counts it as a guess. `02` §24.4; then wait out the 5-minute block or restart the reverse proxy |
-| during a burst some answers are an **empty `200`**, or `404 There is no application at this address` for an application that exists | the access lines: `200 0B` | a reverse proxy at 5.8.801 or earlier under a management that answered slowly; later releases answer `503` with `Retry-After` instead. Upgrade (§10.4), and apply `02` §24 |
-| the reverse proxy uses far more memory than the users explain (about 9 MB each) | `sessions=` against `docker stats` (§10.5) | expected up to 5.8.801; later releases use about 4 MB per user. Size by §10.5, or upgrade |
+| after a reverse-proxy restart, or when many users arrive together: valid tokens get `401 credential refused`, then everyone from the same address gets **`429 Too many attempts`** for 5 minutes | `sudo docker compose logs --since 10m management \| grep -c 'too many clients already'` | the bundled Postgres ran out of connections (default 100, management may open 200); management images built before 10 December 2026, 12:00 UTC answer that as a refused token, and the reverse proxy counts it as a guess. `02` §24.4; then wait out the 5-minute block or restart the reverse proxy |
+| during a burst some answers are an **empty `200`**, or `404 There is no application at this address` for an application that exists | the access lines: `200 0B` | a reverse-proxy image built before 10 December 2026, 12:00 UTC under a management that answered slowly; later images answer `503` with `Retry-After` instead. Upgrade (§10.4), and apply `02` §24 |
+| the reverse proxy uses far more memory than the users explain (about 9 MB each) | `sessions=` against `docker stats` (§10.5) | expected with images built before 10 December 2026, 12:00 UTC; later images use about 4 MB per user. Size by §10.5, or upgrade |
 | the `reverse-proxy` container restarts | `logs --tail=50 reverse-proxy` | a start error in the command (`management URL …: want http(s)://host[:port]`), or `management not reachable yet` for 5 minutes, then exit: management is down |
+
+For an application that stays on *Connecting*, or *Access Failed* for some users, trace
+the user's `vp-<n>-RPROXY` peer to the target with `11-connectivity-diagnosis.md` §10:
+what the reverse proxy's log says, what the target or its routing peer knows of that peer,
+and what management did.
 
 ### 11.3 Reading *Access Failed* correctly
 

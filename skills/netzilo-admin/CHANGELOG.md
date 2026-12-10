@@ -7,6 +7,34 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.30.0 — 2026-12-10
+
+The clientless gateway at scale, and what customers installing or updating it need. Minor:
+new sizing and procedures, from a 1,000-browser load test and a production incident.
+
+- `43` §10.6 rewritten as **Capacity and hardware**: per browser session, memory about
+  14 MB with gateway images built before 10 December 2026, 12:00 UTC and about 4 MB after
+  (1,000 sessions: the older image was killed out of memory at 14.3 GB, the current one held
+  3.8 GB); management and the routing peer per session; first-request timing; how to
+  measure. §10.4: telling the builds apart (the version still reads 5.8.801). §8:
+  Kubernetes resources (6Gi per 1,000 sessions, no CPU limit) and a PVC to keep the session
+  peers. §5: `DAC_OVERRIDE`. §11.3: four rows (out of memory, first-page `403`, new peers
+  after every restart, unreachable after a login expiry).
+- `02` §24.6 (new): adding `DAC_OVERRIDE` to the gateway of an older install, so it keeps
+  its session peers. §24.7: management, gateway and reverse-proxy fixes by image build
+  time, including the login-expiry fix (a renewed login reached its peers only after an
+  unrelated change). §24 intro and check script cover the gateway and the image dates.
+- `03` §4: the login-expiry row. `25` §4b: what Expire All Logins means for gateway and
+  published-application sessions, and the workaround for older management.
+- `44`, `02`: version wording replaced by the build-time rule (the fixed builds still
+  report 5.8.801).
+- `11` §10 (new): **through the gateway or the reverse proxy, session peer to target**, for
+  agents: reproduce without a browser (`curl --proxy … --proxy-user diag:$TOKEN`), find the
+  `vp-<n>-PROXY`/`-RPROXY` peer and its key, the session-side log lines and what each means,
+  the target side (`status -d`, `wrongly addressed message`, unknown-peer auto-sync answered
+  unchanged, the serial), management's lines for the key, and the report. `43` §11, `44`
+  §11 point there.
+
 ## 4.29.0 — 2026-12-10
 
 Published applications at scale, and tuning servers installed before December 2026. Minor:

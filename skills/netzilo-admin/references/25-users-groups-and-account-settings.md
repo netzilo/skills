@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 24762
+chars: 25176
 sections:
 - id: '1'
   title: Roles and visibility
@@ -20,7 +20,7 @@ sections:
   chars: 840
 - id: '4'
   title: Account settings — reference
-  chars: 10690
+  chars: 11104
 - id: '5'
   title: API
   chars: 1653
@@ -211,7 +211,12 @@ turning it on turns both on. Saved with **Save Changes**.
 - every device a person added with SSO, or with their own PAT, is expired: it disconnects,
   shows **Login required** and reconnects with its address and groups after its user signs in
   again. Setup-key devices and service users' devices (routing peers, gateways added with a
-  service token) stay connected;
+  service token) stay connected. Browser sessions of the clientless gateway and
+  published-application tunnels are expired too and sign in again on their next request.
+  With a management image built before 10 December 2026, 12:00 UTC, a device that signed
+  in again could stay unreachable from some peers until an unrelated change; save any
+  policy unchanged after the users are back, or update management
+  (`02-server-operations.md` §24.7);
 - personal access tokens are not logins and keep working; the clicking admin is signed out too.
 - Event *All logins expired* (`account.logins.expire`) with `expired_peers` and
   `idp_signed_out`; `idp_error` says why the identity provider did not sign users out.

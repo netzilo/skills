@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 39208
+chars: 39756
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -22,7 +22,7 @@ sections:
   chars: 2160
 - id: '4'
   title: Clients cannot connect to the server
-  chars: 4141
+  chars: 4689
 - id: 4a-signal-and-relay-stun-turn-dedicated
   title: 4a. Signal and relay (STUN/TURN) — dedicated diagnosis
   chars: 9109
@@ -217,6 +217,7 @@ count, and the dashboard shows names again.
 | `Management: Disconnected` | `curl -sS -o /dev/null -w "%{http_code}" https://<domain>/api/users` → 401 means management is fine | client network/proxy; certificate not trusted by the client OS (provided cert with missing intermediates → installer warns `fullchain.pem contains only the leaf certificate.`) |
 | `Signal: Disconnected` while management connected | `docker compose logs signal` | Caddy route `/signalexchange.SignalExchange/*` → `signal:10000`; restart signal |
 | Signal reconnects **once a minute** on every client: client log `gRPC Signal connection disconnected … RST_STREAM with error code: INTERNAL_ERROR` 60 s apart | `docker compose logs --since 5m caddy \| grep -c 'aborting with incomplete response'` (`reading: i/o timeout`) | Caddy 2.11+ cuts a request body idle for 1 minute; add `read_body_idle 5m` and restart Caddy (`02-server-operations.md` §24.2) |
+| after **Expire All Logins**, a scheduled login expiry or a sign-out, a device (or a browser session, or a published-application tunnel) signs in again but cannot reach some peers for minutes; those peers log `wrongly addressed message` for its key | management's image date (`02-server-operations.md` §24.7) | management built before 10 December 2026, 12:00 UTC did not tell the other peers that the renewed login was valid until an unrelated change. Update management; meanwhile save any policy unchanged, which reaches every peer within 30 s |
 | API calls with valid PATs get `401` and devices fail to log in **only under load** (many reconnects, a reverse-proxy restart) | management log `too many clients already` | the bundled Postgres's 100 connections ran out; raise it to 300 (`02-server-operations.md` §24.4) |
 | `Relays: 0/2 Available` | `docker compose logs coturn`; `ss -lunp \| grep 3478` | open the required relay ports inbound: 3478/udp, 5349/tcp and the relay range 49152–65535/udp (`02-server-operations.md` §11 has the full required/optional list); behind 1:1 NAT add `external-ip=` to `turnserver.conf` (`02-server-operations.md` §12.4) |
 | TURN test from a browser (WebRTC trickle-ICE sample) shows no `relay` candidates | | same port problem, or the TURN credential in `management.json` (`TURNConfig.Turns[].Password`) differs from `turnserver.conf` `user=self:<pw>` (only if someone edited one of them) |

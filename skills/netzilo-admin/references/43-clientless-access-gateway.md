@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 73125
+chars: 78820
 sections:
 - id: '1'
   title: How it works
@@ -28,7 +28,7 @@ sections:
   chars: 3527
 - id: '5'
   title: The bundled gateway (compose installs)
-  chars: 2386
+  chars: 2762
 - id: '6'
   title: Adding the gateway to a server installed without it
   chars: 9258
@@ -37,16 +37,16 @@ sections:
   chars: 4436
 - id: '8'
   title: Kubernetes and other orchestrators
-  chars: 1707
+  chars: 2175
 - id: '9'
   title: Configuration reference
   chars: 3266
 - id: '10'
   title: Operating it
-  chars: 7818
+  chars: 11012
 - id: '11'
   title: Troubleshooting
-  chars: 15517
+  chars: 17174
 - id: '12'
   title: Introducing it to existing installations
   chars: 2472
@@ -451,8 +451,12 @@ What the installer writes:
   that trust it (§2).
 - **Plain-HTTP** installs (`http://` or an IP without a certificate) get **no gateway**:
   there is no certificate to serve.
-- Runs as root only to read the TLS key, with every capability dropped and
-  `no-new-privileges`. Session counter in the named volume `netzilo_gateway`.
+- Runs as root only to read the TLS key, with `no-new-privileges` and every capability
+  dropped but one: `DAC_OVERRIDE`, so root can write the data volume `netzilo_gateway`,
+  which belongs to the image's user (65532). The volume keeps the session counter and each
+  browser's session peer across restarts. Installs before December 2026 lack the
+  capability: the gateway logs `proxy-guests.json.tmp: … permission denied` and registers
+  every browser's peer afresh after each restart; add it (`02-server-operations.md` §24.6).
 - Firewall: the cloud templates open `8443/tcp`; on a self-managed host open it yourself
   (`02-server-operations.md` §11).
 
@@ -772,10 +776,11 @@ The container contract, whatever runs it:
 | Image | `ghcr.io/netzilo/net-gateway:<tag>`, linux/amd64, distroless |
 | Arguments | `run --management-url http://<management-service>:80 --listen :8443 --tls-cert /tls/tls.crt --tls-key /tls/tls.key --admin-listen :9090 --data-dir /var/lib/netzilo-gateway --idle-timeout 60m --revalidate 10m --max-sessions 2000 --max-devices-per-user 5 --log-file console --log-level info` |
 | TLS | a `kubernetes.io/tls` Secret mounted at `/tls` (mode `0440`, readable by the container's group); a renewed Secret (cert-manager) is picked up within 30 seconds |
-| Writable paths | `/var/lib/netzilo-gateway` (an `emptyDir`, or a PersistentVolumeClaim to keep the session counter across restarts) and `/tmp` |
+| Writable paths | `/var/lib/netzilo-gateway` (a PersistentVolumeClaim keeps each browser's session peer and the counter across restarts; with an `emptyDir` every restart registers new peers) and `/tmp` |
 | Security | runs non-root with a read-only root filesystem when the key is readable by its group; no capabilities |
 | Probes | liveness `GET /healthz` on `9090`; readiness `GET /readyz` on `9090` |
 | Service | `LoadBalancer` (or NodePort) exposing `8443/tcp`; `externalTrafficPolicy: Local` keeps browser addresses visible |
+| Resources | about 4 MB of memory per active session and up to 2 cores at 1,000 sessions (§10.6): requests `500m` / `1Gi`, memory limit `6Gi` for up to 1,000 sessions, **no CPU limit** (a limit throttles every session while the node's other cores are idle). The process sizes its garbage collector to 80% of the memory limit; a limit below what the sessions need makes it collect continuously, then restart |
 | Replicas | one. Each replica keeps its own sessions; with more, use client-IP session affinity so a browser keeps hitting the same one |
 | Secrets | `NZ_GATEWAY_SERVICE_PAT` from a Secret when binding (§4.3) |
 
@@ -927,18 +932,68 @@ Update the gateway with management and the dashboard, from the same release
 session; browsers restart theirs on the next request (a few seconds each). Pin the tag you
 verified (`02-server-operations.md` §4.4). The first log line shows the version running.
 
+Images built after 10 December 2026, 12:00 UTC carry the session memory fix (about 4 MB per
+session instead of about 14 MB) and wait for a new session's route instead of answering
+`403` (§10.6). Their version still reads `5.8.801`; tell them apart by the build time:
+
+```bash
+sudo docker image inspect ghcr.io/netzilo/net-gateway:latest -f '{{.Created}}'
+sudo docker image inspect ghcr.io/netzilo/net-gateway:latest -f '{{index .Config.Labels "org.opencontainers.image.version"}}'
+```
+
+Update management with it: from the same date, a browser session whose login expired and
+was renewed reaches its resources at once (§11.3).
+
 ### 10.5 Rotating the service token
 
 Create the new token (**Team → Agents**, the gateway's service user → **Access Tokens**),
 replace it in the environment file or Secret, recreate the container, check for `bound to
 an account with <n> users`, then delete the old token.
 
-### 10.6 Capacity
+### 10.6 Capacity and hardware
 
-A session is a userspace WireGuard peer inside the gateway process: memory grows with
-active sessions, CPU with traffic. Size from measurement: watch `sessions=` in `/healthz`
-and the container's usage (`sudo docker stats gateway`) during the pilot (§12.2). The
-defaults cap one gateway at 2000 sessions and 5 per user.
+A session is a userspace WireGuard peer (`vp-<n>-PROXY`) inside the gateway process, one
+per browser with the extension: it logs in, keeps an update stream, syncs every 30 seconds
+and holds a connection to each routing peer it uses. Its cost lands in four places:
+
+| Where | Per active browser session | Measured at 1,000 sessions |
+|---|---|---|
+| **gateway**, memory | about 14 MB with images built before 10 December 2026, 12:00 UTC; about 4 MB after (§10.4) | 14.3 GB and killed out of memory (older image); 3.8 GB (current) |
+| **gateway**, CPU | small at rest; ICE keepalives, WireGuard and the traffic | 1.2–2.2 cores at 200 requests per second |
+| **management** | the session is a peer: count it as one more concurrent device (`02-server-operations.md` §13) | up to 4 cores while 1,000 sessions started over 5 minutes; under 1 core after |
+| **the routing peer** in front of the resources | one WireGuard peer and one ICE agent per session | 2 vCPU / 4 GB carried 1,000 |
+
+Measured on one 8 vCPU / 16 GB server with everything (management, Postgres, the gateway),
+1,000 browser users arriving over 5 minutes, then a request every 5 seconds each:
+
+| Gateway image | Result |
+|---|---|
+| before 10 December 2026, 12:00 UTC | **failed**: 14.3 GB, the host ran out of memory, the gateway was killed; 7,386 first requests answered `403` |
+| after | **fits**: every user served, 95% of steady requests under 35 ms, 99% under 62 ms; 182 first-request `403`s; 3.8 GB |
+
+Sizing:
+
+- Size the server for its concurrent devices (`02-server-operations.md` §13), counting
+  each browser with the extension as one more, then add the gateway's memory: about 4 GB
+  per 1,000 browsers with a current image, about 14 GB with an older one. 8 GB of RAM does
+  not hold 1,000 browsers on an older image whatever the CPU.
+- Kubernetes: memory limit about 6 GiB per 1,000 sessions and no CPU limit (§8).
+- Servers installed before December 2026 need `02-server-operations.md` §24 first (Caddy's
+  idle timeout cuts every session's Signal stream once a minute; Postgres connections run
+  out when many sessions start together).
+- The defaults cap one gateway at 2,000 sessions and 5 per user.
+- A session's first request takes 3–5 seconds, up to about 12 while many start together:
+  the session logs in and the routing peer learns of the new peer on its next sync (at most
+  5 seconds later). Current images wait for the route (up to the 20-second dial timeout,
+  during the first 30 seconds of a session) instead of answering `403`; older ones answered
+  `403` until it was up.
+- Size from measurement in the pilot (§12.2):
+
+```bash
+GW=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' gateway)
+curl -s "http://$GW:9090/healthz" | grep sessions=
+sudo docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' gateway management caddy
+```
 
 ## 11. Troubleshooting
 
@@ -979,6 +1034,10 @@ curl -sS -A "$UA" -H "Authorization: Token $TOKEN" https://<api-host>/api/users/
 profile is Disabled. The user agent matters: the profile is chosen by the browser's OS, and
 a request without a browser user agent matches no profile.
 
+A resource that one user cannot reach through the gateway while the gateway itself works
+(`503`, `504`, timeouts, `403` that should not be): trace that user's session peer to the
+resource with `11-connectivity-diagnosis.md` §10 (session side, target side, management).
+
 ### 11.2 The popup says "unavailable"
 
 Hovering over **unavailable** shows the reason.
@@ -1002,6 +1061,10 @@ matching enabled profile for the OS, or the profile is Disabled).
 
 | Symptom | Check | Cause and fix |
 |---|---|---|
+| the gateway slows down and is restarted under load; the host's memory is full; `dmesg` shows `Out of memory: Killed process … (gateway)` | `sudo docker stats gateway` against `sessions=` (§10.6) | an image from before 10 December 2026, 12:00 UTC uses about 14 MB per session: update (§10.4), or size the host for it. On Kubernetes, a memory limit below what the sessions need: §8 |
+| a browser's first page through the gateway is a `403` for a few seconds, then works | the image date (§10.4) | an older gateway answered `403` while a new session's route was still coming up; update |
+| after a gateway restart every browser gets a new `vp-<n>-PROXY` peer; the log shows `proxy-guests.json.tmp: … permission denied` | `grep -A3 'cap_drop' docker-compose.yml` under `gateway:` | the gateway cannot write its data volume: add `DAC_OVERRIDE` (`02-server-operations.md` §24.6) |
+| after **Expire All Logins** or a login expiry, a user signs in again but cannot reach some resources through the gateway (or a published application) for minutes; the resource's peer logs `wrongly addressed message` for the session's key | management's image date | management from before 10 December 2026, 12:00 UTC did not tell other peers that a renewed login was valid again until an unrelated change. Update management; meanwhile any change that reaches every peer (save a policy unchanged) clears it |
 | `gateway` container restarting | `docker compose logs --tail=50 gateway` | `management URL …: want http(s)://host[:port]` or another start error: fix the command; `management not reachable yet` for 5 minutes, then exit: management is down (`03-server-troubleshooting.md`) |
 | `/readyz` says `no TLS certificate yet` | the log's source line | Let's Encrypt: Caddy has no certificate for exactly `--tls-domain` yet (first boot, or the domain differs from the Caddyfile's); provided: wrong mount or file names (`fullchain.pem`, `privkey.pem`) |
 | browser: "proxy connection failed" / `ERR_PROXY_CONNECTION_FAILED` / `ERR_TUNNEL_CONNECTION_FAILED` | `openssl s_client -connect <gw>:8443` from the user's network | port 8443 blocked (cloud rule, §6.4), wrong Gateway proxy address, or a certificate the browser does not trust or for another name |
