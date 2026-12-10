@@ -7,6 +7,21 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.31.0 — 2026-12-10
+
+Account enumeration on the login, for servers being updated. Minor: a new procedure.
+
+- `02` §24.9 (new): **Ignore unknown Usernames**. With it off, the login and the
+  password-reset page tell anyone which usernames exist. Installs from 10 December 2026
+  have it on; older servers keep it off through every update, and an administrator turns it
+  on once in the console (instance default, plus any organization with its own login
+  settings). How to check it, what it does not cover, and why not to set it with
+  `PUT /admin/v1/policies/login`. §24.1 check script: the install-time value. §24 intro.
+- `02` §24.7: the Zitadel build from 10 December 2026, 13:20 UTC gives the LDAP login one
+  error for an unknown username and a wrong password; how to tell the builds apart.
+- `02` §4.9, §4.10: an update never turns the setting on.
+- `04` §4: task row. `03` §3: an unknown username goes on to the password page (expected).
+
 ## 4.30.0 — 2026-12-10
 
 The clientless gateway at scale, and what customers installing or updating it need. Minor:

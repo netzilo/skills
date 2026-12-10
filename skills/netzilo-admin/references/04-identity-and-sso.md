@@ -6,7 +6,7 @@ requires:
 - server-shell
 executable_on:
 - human-operator
-chars: 28025
+chars: 28252
 sections:
 - id: '1'
   title: How users get into the account
@@ -19,7 +19,7 @@ sections:
   chars: 3541
 - id: '4'
   title: Everyday identity tasks (self-hosted)
-  chars: 3008
+  chars: 3235
 - id: '5'
   title: Login failure messages and what they mean
   chars: 6806
@@ -194,6 +194,7 @@ Prefer the dashboard where it exists; console/API otherwise.
 | Add another instance admin (console access) | — | console → Instance → Members → add with `IAM_OWNER`; `POST /admin/v1/members` `{"userId":"…","roles":["IAM_OWNER"]}` |
 | Change admin e-mail/username | user page → name only | `PUT /management/v1/users/{id}/username` / `/email` |
 | Force MFA for everyone | — | console `?id=login` → enable a second factor (TOTP: `POST /admin/v1/policies/login/second_factors` `{"type":"SECOND_FACTOR_TYPE_OTP"}`) then `PUT /admin/v1/policies/login` with `"forceMfa":true` |
+| Do not tell which usernames exist (account enumeration) | — | console `?id=login` → **Ignore unknown Usernames**; on by default for installs from 10 December 2026, by hand on older servers (`02-server-operations.md` §24.9) |
 | Lockout after N failed passwords | — | `PUT /admin/v1/policies/password/lockout` `{"maxPasswordAttempts":10,"maxOtpAttempts":10}` (console `?id=lockout`) |
 | Password complexity | — | `PUT /admin/v1/policies/password/complexity` (console `?id=complexity`) |
 | Token lifetimes | — | `PUT /admin/v1/settings/oidc` (`accessTokenLifetime`, `idTokenLifetime`, `refreshTokenIdleExpiration`, `refreshTokenExpiration`) — restart Zitadel after changing |

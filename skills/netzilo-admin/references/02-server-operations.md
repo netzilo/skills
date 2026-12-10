@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 140440
+chars: 143205
 sections:
 - id: '1'
   title: Know which layout you are on
@@ -19,7 +19,7 @@ sections:
   chars: 1203
 - id: '4'
   title: Upgrading
-  chars: 30590
+  chars: 30958
 - id: '5'
   title: Configuration changes
   chars: 3120
@@ -79,7 +79,7 @@ sections:
   chars: 3746
 - id: '24'
   title: Tuning a server installed before December 2026
-  chars: 11442
+  chars: 13839
 ---
 # Netzilo Server — Day-2 Operations Runbook
 
@@ -533,6 +533,9 @@ customer wants to keep that rollback point.
   An `EncryptionConfig` block stays, and an upgrade never turns database encryption on;
   after an upgrade of a server that has it on, run the checks of
   `52-database-encryption.md` §6.2.
+- It does not change the identity provider's login settings. **Ignore unknown Usernames**
+  in particular stays as it was: a server installed earlier still tells anyone which
+  usernames exist until an administrator turns it on (§24.9).
 - It does not require clients to be upgraded. There is no protocol version gate; clients
   keep working across a server upgrade (§16).
 - It does not renew or reissue certificates, change the domain, or alter the plan.
@@ -573,6 +576,9 @@ Both `--upgrade` and `update zitadel` also add Zitadel's two list limits to `zit
 when they are missing (`zitadel.env: user lists return every user again` in the output).
 A server whose Zitadel was updated any other way must get them by hand
 (`03-server-troubleshooting.md` §3a), or users beyond the first 100 show as IDs.
+
+Neither command turns **Ignore unknown Usernames** on; that is a setting in Zitadel's
+database, made once in the console (§24.9).
 
 `<component>` is one of `zitadel`, `management`, `dashboard`, `signal`, `support-worker`,
 `gateway`, `reverse-proxy`. The full form:
@@ -2132,7 +2138,8 @@ Servers installed with the compose engine before December 2026 (on-prem one-line
 Azure images) carry settings that hold up at a few hundred devices and fail under load:
 Caddy cuts every client's Signal stream once a minute, the bundled Postgres runs out of
 connections when many logins arrive together, Caddy logs every request at debug level, and
-the clientless gateway cannot keep its browser sessions' peers across restarts. An upgrade does not change them (§4.9): `docker-compose.yml` and the `Caddyfile`
+the clientless gateway cannot keep its browser sessions' peers across restarts, and the
+login tells anyone which usernames exist (§24.9). An upgrade does not change them (§4.9): `docker-compose.yml` and the `Caddyfile`
 are written once, at install. Apply this section to any such server, and before any pilot
 with hundreds of users of published applications or the clientless gateway
 (`44-published-applications.md` §10.5, `43-clientless-access-gateway.md` §10.6). Update
@@ -2149,6 +2156,7 @@ grep -q read_body_idle Caddyfile && echo "Caddy idle timeout: set" || echo "Cadd
 grep -qE '^\s*debug\s*$' Caddyfile && echo "Caddy debug log: ON (24.3)" || echo "Caddy debug log: off"
 grep -q max_connections docker-compose.yml && echo "Postgres max_connections: set" || echo "Postgres max_connections: default 100 (24.4)"
 grep -q '^  gateway:' docker-compose.yml && { grep -q DAC_OVERRIDE docker-compose.yml && echo "gateway DAC_OVERRIDE: set" || echo "gateway DAC_OVERRIDE: MISSING (24.6)"; }
+grep -q 'IGNOREUNKNOWNUSERNAMES=true' zitadel.env && echo "unknown usernames: ignored from install" || echo "unknown usernames: check the console (24.9)"
 for i in net-management net-gateway net-reverse-proxy; do sudo docker image inspect ghcr.io/netzilo/$i:latest -f "$i image built {{.Created}}" 2>/dev/null; done   # before 2026-12-10T12:00Z: 24.7
 sudo docker compose logs --since 5m caddy 2>/dev/null | grep -c 'aborting with incomplete response'
 sudo docker compose logs --since 1h management 2>/dev/null | grep -c 'too many clients already'
@@ -2320,6 +2328,16 @@ done
 Until management is updated, a user cut off after a login expiry gets through once
 anything changes for every peer: save any policy unchanged.
 
+Zitadel has its own image, `zitadel-build`. Builds from **10 December 2026, 13:20 UTC** on
+give the LDAP login the same error, `user failed to login`, for an unknown username as for a
+wrong password; older builds answered `user does not exist or too many entries returned`,
+which told anyone which directory accounts exist. It comes with `update zitadel` (§4.10)
+or `--upgrade`:
+
+```bash
+sudo docker image inspect ghcr.io/netzilo/zitadel-build:latest -f "zitadel {{.Created}}" 2>/dev/null
+```
+
 ### 24.8 After the changes
 
 ```bash
@@ -2331,3 +2349,30 @@ sudo docker compose ps
 
 Then the end-to-end gates of §2.1. For published applications, the API check of
 `44-published-applications.md` §11.1 with a user's token.
+
+### 24.9 Login: do not tell which usernames exist
+
+With Zitadel's **Ignore unknown Usernames** off, the login answers differently for a user
+that exists and one that does not: an unknown name gets `User could not be found` on the
+first page, and the password-reset page shows the same error. Anyone can test a list of
+names this way; penetration tests report it as account enumeration. Installs from
+10 December 2026 turn the setting on; every server installed earlier has it off, and no
+update changes it (§4.9). It is one setting in the console, it touches no data and needs
+no restart.
+
+1. Open `https://<domain>/ui/console/instance?id=login` as the Netzilo admin (Default
+   settings → **Login Behavior and Security**).
+2. Tick **Ignore unknown Usernames** and save.
+3. An organization with login settings of its own does not follow the default. Netzilo
+   creates none; one an administrator made has a **Reset to Default** button on the
+   organization's **Login Behavior and Security** page. Tick the setting there as well.
+
+Check it on the login page with a name that does not exist: it goes on to the password
+step, and the password sends it back to the first page with `Username or Password is
+invalid`, the same as a wrong password for a real user. Real users see no change. The
+password-reset page then shows no error for an unknown name.
+
+What it does not cover: a deactivated or locked user still gets `User is not active` or
+`User is locked`, and the LDAP login needs a Zitadel build from 10 December 2026 on
+(§24.7). Avoid `PUT /admin/v1/policies/login` for this one setting: it replaces the whole
+login policy, and every field left out of the body goes back to its default.

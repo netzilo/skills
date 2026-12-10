@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 39756
+chars: 40052
 sections:
 - id: '1'
   title: Nothing loads / certificate problems
@@ -16,7 +16,7 @@ sections:
   chars: 4666
 - id: '3'
   title: Cannot log in to the dashboard
-  chars: 3479
+  chars: 3775
 - id: 3a-the-dashboard-shows-user-ids-instead-of-names
   title: 3a. The dashboard shows user IDs instead of names
   chars: 2160
@@ -156,6 +156,7 @@ Get full logs for the failing service: `docker compose logs --since 30m <service
 | Dashboard: "Oops, something went wrong — There was an error logging you in." | token could not be validated by the dashboard/management | `curl https://<domain>/.well-known/openid-configuration` must return `"issuer":"https://<domain>"`. The API only answers `{"message":"token invalid","code":401}`; the reason is logged **at debug level only** as `Error when validating JWT claims: … invalid issuer` / `… invalid audience` (§11). Either one → `management.json` `HttpConfig.AuthIssuer`/`AuthAudience` vs Zitadel Dashboard client id |
 | Infinite spinner after login | dashboard cannot reach the API: `/api/users` failing (CORS, 5xx) | `curl -sS https://<domain>/api/users -H "Authorization: Bearer x"` should be 401 not 5xx. A 5xx is logged at `info` as `got a handler error: <reason>` (level `error`); a 4xx (401, 403, 404, 422) is logged only at debug (§11). Error bodies are lowercased, so match them with `grep -i` |
 | `User could not be found` / `User is locked` / `User is not active` | Zitadel user state | see `04-identity-and-sso.md` §5 (unlock/reactivate/reset) |
+| A mistyped or unknown username goes on to the password page, then back to the first page with `Username or Password is invalid` | **Ignore unknown Usernames** is on: the login does not say whether a user exists (`02-server-operations.md` §24.9) | expected; check the spelling of the username |
 | Password reset email never arrives | **no SMTP is configured by the installer** | configure SMTP in the Zitadel console (`04-identity-and-sso.md` §6) or reset the password from the dashboard/console instead |
 | `user.failedlogin` events pile up in Activity | expected audit of failed IdP logins | investigate the user/IP |
 | New user invited from dashboard never receives email | same SMTP gap | create the user with **Create password** instead of **Email invitation**, or configure SMTP |
