@@ -6,14 +6,14 @@ requires:
 - server-shell
 executable_on:
 - human-operator
-chars: 28252
+chars: 28639
 sections:
 - id: '1'
   title: How users get into the account
   chars: 2322
 - id: '2'
   title: Account-level authentication settings (Dashboard → Settings)
-  chars: 2042
+  chars: 2429
 - id: '3'
   title: The built-in identity provider (self-hosted Netzilo Server)
   chars: 3541
@@ -111,6 +111,11 @@ on their detail page. They are excluded from per-user billing/metering.
 Saving any tab does `PUT /api/accounts/{id}` with the full `settings` object.
 
 MFA reset for a user: Team → Users → user → **MFA: Reset MFA** (`DELETE /api/users/{id}/auth-factors`).
+MFA required for one user, whatever the login policy says: user page → **Enforce MFA**
+(`PUT /api/users/{id}/mfa-enforcement {"enforced": true}`); from their next sign-in they
+use a second factor or set one up, external identity provider sign-ins included
+(`25-users-groups-and-account-settings.md` §4c). For every user of the organization, use
+the login policy's **Force MFA** instead.
 Password change for a user: user page → **Password → Change Password** (`PUT /api/users/{id}/password`).
 Name change: pencil next to the name (`PUT /api/users/{id}/name`).
 

@@ -7,6 +7,27 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.32.0 — 2026-12-11
+
+MFA for administrators' changes, per-user MFA, and tenant settings for every administrator.
+Minor: new settings and procedures.
+
+- `25` §4c (new): **Enforce MFA** on a user's page (`PUT /api/users/{id}/mfa-enforcement`):
+  a second factor at every sign-in from the next one, with no Skip, external identity
+  provider sign-ins included; refused for Agents. **Require MFA for administrator changes**
+  (Settings → Permissions, `PUT /api/tenant/admin-mfa`): every administrator change needs a
+  check from the last 2 minutes (**Confirm with MFA**; `POST /api/users/current/mfa-check`
+  plus the `X-Netzilo-MFA` header over the API); administrators' PATs only read; Agents
+  exempt; turning it on needs your own check; 5 wrong answers block checks for 10 minutes.
+  §1, §2, §4 table, §5, §7, §8 updated.
+- `25` §4, §4a: tenant settings (profile, logo, language, Restrict administrator access) are
+  open to every administrator; only **Delete Tenant** and billing stay with the Owner.
+  "Restrict admin access" is now **Restrict administrator access**.
+- `09` §1: an administrator's PAT cannot write while the MFA requirement is on; write with an
+  Agent token. `04` §3: Enforce MFA next to Reset MFA.
+- `33`: regenerated (`/api/users/{userId}/mfa-enforcement`, `admin_mfa_required`). `34`:
+  regenerated (`user.mfa.enforce`, `user.mfa.unenforce`).
+
 ## 4.31.0 — 2026-12-10
 
 Account enumeration on the login, for servers being updated. Minor: a new procedure.

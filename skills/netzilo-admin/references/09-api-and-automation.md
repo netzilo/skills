@@ -7,14 +7,14 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 34834
+chars: 35206
 sections:
 - id: '0'
   title: The server and an admin token come first
   chars: 1903
 - id: '1'
   title: Authentication
-  chars: 2708
+  chars: 3080
 - id: '2'
   title: Endpoint catalogue
   chars: 10167
@@ -93,7 +93,11 @@ A PAT sent as `Bearer nzl_…` is accepted too. Errors: `token invalid`,
 `only users with admin power can perform this operation`.
 
 Permissions follow the token owner's role. Regular users can only read (and manage their
-own tokens); admins/owners and admin-role service users can write. Admin-only paths
+own tokens); admins/owners and admin-role service users can write. While **Require MFA for
+administrator changes** is on, an admin's or owner's PAT can only read (`403` "changes
+need an MFA check, which a personal access token cannot pass"), and their session needs a
+fresh check per change (`403` with `"mfa_required": true`): write with an **Agent**
+(service user) token, which is exempt (`25-users-groups-and-account-settings.md` §4c). Admin-only paths
 (reads included): `/reports`, `/posture-checks`, `/events`, `/dns/*`, `/stats`,
 `/summary`, `/edge/guardrails`, `/edge/providers`, `/edge/limits`, `/edge/mcp-servers`,
 `/edge/virtual-mcps`, `/edge/mcp-catalog`, `/edge/filters/effective`, every write under

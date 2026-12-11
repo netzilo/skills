@@ -7,32 +7,32 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 25176
+chars: 29880
 sections:
 - id: '1'
   title: Roles and visibility
-  chars: 1294
+  chars: 1348
 - id: '2'
   title: Users page — reference
-  chars: 2211
+  chars: 2242
 - id: '3'
   title: Groups
   chars: 840
 - id: '4'
   title: Account settings — reference
-  chars: 11104
+  chars: 14029
 - id: '5'
   title: API
-  chars: 1653
+  chars: 1815
 - id: '6'
   title: Procedures
   chars: 1403
 - id: '7'
   title: Diagnosis
-  chars: 3329
+  chars: 4401
 - id: '8'
   title: Rules that refuse a change, and why
-  chars: 2738
+  chars: 3198
 ---
 # Admin Skill — Users, Agents (Service Users), Groups and Account Settings
 
@@ -50,8 +50,8 @@ in `04-identity-and-sso.md`; this skill is the Netzilo-account side.
 
 | Role | Can | Cannot |
 |---|---|---|
-| **Owner** (one per account) | everything, incl. Plans & Billing, Tenant (logo, delete tenant), transfer ownership | — |
-| **Admin** | all administration | owner-only items above |
+| **Owner** (one per account) | everything, incl. Plans & Billing, **Delete Tenant**, transfer ownership | — |
+| **Admin** | all administration, tenant settings included (profile, logo, language, Permissions) | owner-only items above |
 | **User** | `/workplace` portal (applications, devices, the AI Workspace — the last only when a gateway filter grants them something), own profile & access tokens; sees only own peers and what policies allow | any admin page ("You don't have access to …") |
 | **Agent** (service user) | API access with the role given (`user` = read, `admin` = write) | interactive login |
 
@@ -84,8 +84,8 @@ Columns: Name (avatar; "You"; clock icon = invited, ban icon = blocked; e-mail),
 password** (rule: ≥8 chars, upper, lower, digit, one of `@$!%*?&`; credentials shown
 once; user must change at first login).
 
-User detail: Name (editable), E-Mail, Status, Block User, Last login, **MFA** (Active →
-**Reset MFA**, or Not Enrolled), **Auto-assigned groups**, **User Role**, **Password →
+User detail: Name (editable), E-Mail, Status, Block User, Last login, **Enforce MFA**
+(switch, §4c), **MFA** (Active → **Reset MFA**, or Not Enrolled), **Auto-assigned groups**, **User Role**, **Password →
 Change Password**, **Save Changes** (asks "Would you like to apply group change to
 user's peers?"), **Access Tokens** (own profile, Agents, and regular users): name,
 expires in 1–365 days; token shown once. A token created here is unscoped (it carries
@@ -131,7 +131,7 @@ names stable — JWT sync and scripts match by name.
 | Authentication | Expires in (1–180, Days/Hours) | "Time after which every peer added with SSO login will require re-authentication" | `peer_login_expiration` (seconds; default 24 h) |
 | Authentication | **Peer inactivity expiration** + Expires in | "Expire inactive peers automatically" / "Time after which peer is expired" | `peer_inactivity_expiration_enabled`, `peer_inactivity_expiration` |
 | Authentication | **Enforce interactive authentication only** with **Disable PAT usage** and **Disable setup key usage** | "Allow only interactive sign-in and turn off the non-interactive ways below." / "Refuse every user's personal access tokens, service users' included, on the API and on device login." / "Refuse new device registrations with a setup key. Devices already registered keep working." | `pat_usage_disabled`, `setup_key_usage_disabled` (both off by default; left out of a `PUT`, the stored value is kept). §4b |
-| Authentication | **Expire All Logins** (red card, last; owners and admins) | "Signs every user out. …" | `POST /api/accounts/{id}/expire-logins`. §4b |
+| Authentication | **Expire All Logins** (red card, last; administrators) | "Signs every user out. …" | `POST /api/accounts/{id}/expire-logins`. §4b |
 | Groups | **Enable user group propagation** | "Allow group propagation from user's auto-groups to peers, sharing membership information." | `groups_propagation_enabled` |
 | Groups | **Enable JWT group sync** | "Sync groups from JWT claims to the user's auto-groups, granting and revoking membership as the claim changes. Only groups that already exist in Netzilo are matched — groups are never created from a token." | `jwt_groups_enabled` |
 | Groups | JWT claim | "Specify the JWT claim that carries the user's group names, e.g., roles or groups…" | `jwt_groups_claim_name` |
@@ -141,13 +141,14 @@ names stable — JWT sync and scripts match by name.
 | Permissions | **Allow clientless access** + **Gateway proxy address** | "Users reach internal resources from a browser with only the Netzilo extension, through a Netzilo gateway." / "The host:port browsers are pointed at. By default this server on port 8443; change it if the gateway is hosted elsewhere." | `clientless_access_enabled` (boolean) and `clientless_proxy_address` (`host:port`; empty = this server on 8443). The switch gates automatic routing only; a profile's Custom PAC is served regardless. Changes are logged as *Account clientless access enabled/disabled* and *Account clientless proxy address updated*. How it works, the gateway and the profile's Proxy tab: `43-clientless-access-gateway.md` §3 |
 | Permissions | **Allow published applications** + **Application domains** | "Administrators can publish private web applications." / "The domains you publish under and the reverse-proxy addresses their wildcard records point at." Each domain row has **Verify** (the wildcard record's answer) | `published_apps_enabled` (boolean; off = nothing is published) and `published_app_domains` (`[{domain, addresses[]}]`; on a multi-tenant server every published address must fall under one). `44-published-applications.md` §3 |
 | Plans & Billing (owner; hidden in MSP mode, which every self-hosted installer turns on) | current plan, usage, Upgrade/Downgrade, payment portal | Free 5 users/100 peers; Professional; Enterprise (Profiles) | `POST /api/tenant/subscription` |
-| Tenant (owner) | **Company Logo** (PNG/JPG/SVG ≤ 500 KB), Tenant Name, **Tenant ID** (for support), **Delete Tenant** (irreversible) | | `/api/tenant/logo`, `DELETE /api/accounts/{id}` |
+| Permissions | **Require MFA for administrator changes** | "Administrators must confirm each change with a second factor." | `admin_mfa_required` on `GET /api/tenant`; `PUT /api/tenant/admin-mfa`. §4c |
+| Tenant (administrators; **Delete Tenant** owner only) | **Company Logo** (PNG/JPG/SVG ≤ 500 KB), **Tenant Language**, Tenant Name, **Tenant ID** (for support), **Delete Tenant** (irreversible) | | `/api/tenant/logo`, `PUT /api/tenant/language`, `DELETE /api/accounts/{id}` |
 
 Cloud only: peer approval (`extra.peer_approval_enabled`), acted on per peer.
 
-### 4a. Admin access restriction (Settings → Permissions → Restrict admin access, owner)
+### 4a. Admin access restriction (Settings → Permissions → Restrict administrator access)
 
-With **Restrict admin access** on (the list of **Allowed IP addresses** appears under it; saved with **Save Changes**), owners, admins and service users may use Management only
+With **Restrict administrator access** on (the list of **Allowed IP addresses** appears under it; saved with **Save Changes**), administrators and service users may use Management only
 from the listed addresses: the dashboard and the REST API with a session or a personal access
 token, and a device login carrying their token. Outside the list every such request is
 refused, `403` / `PermissionDenied` "admin access is not allowed from <address>". There is no
@@ -158,7 +159,7 @@ key or devices already connected.
   `203.0.113.10-203.0.113.50`, a CIDR `198.51.100.0/24`. Refused: an entry that admits every
   address (`0.0.0.0/0`, `::/0`) and an IPv6 address with a zone (`%eth0`). Repeats are dropped.
   Both fields of the `PUT` are required (`400` otherwise).
-- **Saving.** Only an owner may change it. Turning it on needs at least one entry, and the
+- **Saving.** Any administrator may change it. Turning it on needs at least one entry, and the
   caller's own address must be in the list; otherwise the save is refused with
   "your address <A> is not in the allowed ips" (`422`) and nothing changes. Before turning it
   on, list every address admins work from, and the egress addresses of every gateway or
@@ -178,6 +179,44 @@ key or devices already connected.
   account cache.
 - **Depends on the reverse proxy** setting the client address: `01-server-install.md` §1.7.
   Run its test before turning this on.
+
+### 4c. Enforce MFA and Require MFA for administrator changes
+
+**Enforce MFA** (a user's page, a switch; `PUT /api/users/{id}/mfa-enforcement
+{"enforced": true}`, read with `GET`): from the user's next sign-in they must use a second
+factor; without one they set it up before the sign-in completes, with no Skip, including
+sign-ins through an external identity provider. Any person, regular users included;
+refused for Agents (`422`, they never sign in). A session the user already has is not
+ended. Events `user.mfa.enforce` / `user.mfa.unenforce`. Needs the Netzilo identity
+provider build from 11 December 2026 or later; with an older one the switch saves but
+sign-in does not ask.
+
+**Require MFA for administrator changes** (Settings → Permissions; `PUT /api/tenant/admin-mfa
+{"enabled": true}`, state `admin_mfa_required` on `GET /api/tenant`). While on:
+
+- every change an administrator (Owner or Admin role) makes through Management (POST, PUT, PATCH, DELETE) needs a
+  second-factor check passed in the last 2 minutes. The dashboard asks with **Confirm with
+  MFA** (authenticator app code; passkey or security key only when the dashboard is on the
+  identity provider's host) and re-sends the change. Without the check: `403`
+  `{"message":"changes need an MFA check","mfa_required":true}` and nothing is saved;
+- an administrator's personal access token cannot make changes: `403` "changes need an MFA
+  check, which a personal access token cannot pass". It still reads. Automation that writes
+  uses an Agent token: **Agents are exempt**;
+- reads, the caller's own sign-in, devices and browser extension are not affected; regular
+  users are not affected;
+- turning it **on** needs the caller's own check ("turning this on needs an MFA check, so
+  that you can still make changes afterwards"); turning it **off** is a change, so it needs a
+  check too;
+- an administrator with no second factor cannot change anything: another administrator turns
+  on **Enforce MFA** for them, and they set one up at their next sign-in. Only factors set up
+  at the Netzilo sign-in count, not an external identity provider's MFA;
+- 5 wrong answers in 10 minutes block that administrator's checks for 10 minutes.
+
+API callers with a dashboard session pass a check themselves:
+`POST /api/users/current/mfa-check {"code":"<authenticator code>"}` → `{"check":"…"}`, then
+send the change with header `X-Netzilo-MFA: <check>`. The dashboard's AI Assistant forwards
+the check of the chat message that started its turn, so an approved action works while the
+check is fresh. Changes are *Tenant updated* (`admin_mfa_required` in the event).
 
 ### 4b. Interactive authentication only and Expire All Logins (Settings → Authentication)
 
@@ -201,7 +240,7 @@ turning it on turns both on. Saved with **Save Changes**.
   `setup_key_disabled` (REST refusals at most once a minute per token); the switches record
   *Account personal access tokens disabled/enabled* and *Account setup keys disabled/enabled*.
 
-**Expire All Logins** (owners and admins; `POST /api/accounts/{id}/expire-logins`, answer
+**Expire All Logins** (administrators; `POST /api/accounts/{id}/expire-logins`, answer
 `{"expired_peers": n, "idp_signed_out": bool, "idp_error": "…", "not_before": "<time>"}`):
 
 - the identity provider (Netzilo's ZITADEL) ends every session and token of the account's
@@ -242,12 +281,13 @@ whole object — always `GET` first.
 ```
 GET /api/users[?service_user=true|false] ; POST /api/users ; GET/PUT/DELETE /api/users/{id}
 PUT /api/users/{id}/password ; PUT /api/users/{id}/name ; POST /api/users/{id}/invite
-GET/DELETE /api/users/{id}/auth-factors
+GET/DELETE /api/users/{id}/auth-factors ; GET/PUT /api/users/{id}/mfa-enforcement
+POST /api/users/current/mfa-check
 GET/POST /api/users/{id}/tokens ; GET/DELETE /api/users/{id}/tokens/{tid} ; POST /api/tokens/revoke
 GET/POST /api/groups ; GET/PUT/DELETE /api/groups/{id}
 GET /api/accounts ; PUT /api/accounts/{id} {"settings":{…}} ; DELETE /api/accounts/{id}
 POST /api/accounts/{id}/expire-logins
-GET/PUT /api/tenant
+GET/PUT /api/tenant ; PUT /api/tenant/admin-access ; PUT /api/tenant/admin-mfa ; PUT /api/tenant/language
 ```
 Create user: `{"email":"j.doe@example.com","name":"Jane Doe","role":"user","auto_groups":["<gid>"],"is_service_user":false,"password":"…","password_change_required":true}` (omit password to invite by e-mail).
 Update user: `{"role":"admin","auto_groups":[…],"is_blocked":false,"update_peer_groups":true}`.
@@ -298,12 +338,18 @@ Token body: `{name, expires_in (1–365 days), scope: "" | "mcp"}` — leave `sc
 | Cannot delete/demote Owner | by design | transfer ownership first |
 | `maximum number of users reached` (HTTP 409 on `POST /api/users`) | Free plan (5 users, Agents included) | delete a user or upgrade (`31` §2). Treat the plan as the cause **only** when this exact text is returned; a 409 with any other body (e.g. an existing e-mail) is not a limit |
 | Token creation fails for another human user | admins and owners manage tokens on their own profile, on Agents and on **regular users**; never on another admin's or owner's | for an admin or owner, they create it themselves; otherwise use an Agent |
+| Changes refused with `mfa_required` / "changes need an MFA check" | **Require MFA for administrator changes** is on; the change had no check from the last 2 minutes | in the dashboard, enter the code when asked; over the API, `POST /api/users/current/mfa-check` and send `X-Netzilo-MFA` (§4c) |
+| An administrator's access token can read but every change is refused ("…which a personal access token cannot pass") | **Require MFA for administrator changes** is on | use an Agent token for automation; or turn the setting off |
+| "too many failed MFA checks: try again in 10 minutes" | 5 wrong answers in 10 minutes | wait; use the current code |
+| No passkey option in **Confirm with MFA** | the dashboard is on another host than the identity provider, where browsers refuse the passkey | use the authenticator app |
+| Enforce MFA is on but the user still signs in with a password only | the identity provider build predates 11 December 2026, or the user's session predates the change | update the identity provider; the next sign-in asks |
 | Access token stopped working | expired (1–365 days) or deleted; user blocked. An expired one leaves a `user.failedlogin` event with `error_type: expired_token` and the token's name (at most one a minute per token) | new token; for a service that must not stop, a token that never expires (**This token expires** off) or one the service renews itself (the AI Gateway does, `27` §2) |
 
 Events: `user.invite`, `user.join`, `user.role.update`, `user.block/unblock`,
 `user.delete`, `user.group.add/delete`, `service.user.create/delete`,
 `personal.access.token.create/delete`, `group.add/update/delete`,
-`account.setting.*`, `transferred.owner.role`, `tenant.updated`, `subscription.updated`.
+`account.setting.*`, `transferred.owner.role`, `tenant.updated`, `subscription.updated`,
+`user.mfa.enforce/unenforce`.
 
 ## 8. Rules that refuse a change, and why
 
@@ -319,6 +365,10 @@ ticket; an admin who does moves on.
 | Change your own role | `admins can't change their role` | Prevents self-escalation; another admin must do it |
 | Grant or remove the Owner role | Only the Owner may | Ownership transfers are owner-initiated |
 | Invite someone directly as Owner | Refused | Create then transfer |
+| Delete the tenant as an Admin | Refused | Only the Owner deletes the tenant |
+| Any change without a fresh MFA check, while **Require MFA for administrator changes** is on | `403` `mfa_required` | §4c; Agents are exempt |
+| Turn **Require MFA for administrator changes** on without your own check | `403` "turning this on needs an MFA check…" | So that whoever turns it on can still change things |
+| Enforce MFA on an Agent | `422` | Agents never sign in |
 | Create a token for another admin or owner | Refused | Admins and owners may create, list and delete tokens only on their own profile, on Agents and on regular users: a token acts with its owner's full role, so one for an equal or higher role would be an escalation. A regular user's token acts as that user, through the API and the gateway, and its use is recorded as them |
 
 The role selector on a user's page is simply disabled in these cases, with no explanation

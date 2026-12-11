@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 120663
+chars: 121378
 sections:
 - id: get-api-accounts
   title: '`GET /api/accounts`'
@@ -627,6 +627,12 @@ sections:
 - id: post-api-users-userid-invite
   title: '`POST /api/users/{userId}/invite`'
   chars: 320
+- id: get-api-users-userid-mfa-enforcement
+  title: '`GET /api/users/{userId}/mfa-enforcement`'
+  chars: 285
+- id: put-api-users-userid-mfa-enforcement
+  title: '`PUT /api/users/{userId}/mfa-enforcement`'
+  chars: 430
 - id: put-api-users-userid-name
   title: '`PUT /api/users/{userId}/name`'
   chars: 336
@@ -651,7 +657,7 @@ sections:
 ---
 # API request schemas
 
-Generated from Netzilo Server's OpenAPI description on 2026-12-09 by `scripts/gen-api-schemas.py`.
+Generated from Netzilo Server's OpenAPI description on 2026-12-11 by `scripts/gen-api-schemas.py`.
 
 **Read the schema before any write.** Every `POST`/`PUT`/`PATCH`/`DELETE` below lists the
 required fields; a body missing one is rejected with 422. The live, version-exact copy is
@@ -2833,7 +2839,7 @@ Responses: `200` The updated Tenant object, `400` Bad Request, `401` Requires au
 Update the tenant's admin access restriction
 
 Request body (JSON):
-- `enabled` (boolean, **required**): Restrict owners, admins and service users to allowed_ips
+- `enabled` (boolean, **required**): Restrict administrators and service users to allowed_ips
 - `allowed_ips` (array of string, **required**): Single addresses (203.0.113.7), ranges (203.0.113.10-203.0.113.50) and CIDR prefixes (198.51.100.0/24), IPv4 or IPv6; at most 64
 
 Responses: `200` The updated Tenant object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `422` Validation failed, `500` Internal Server Error
@@ -3148,6 +3154,27 @@ Parameters:
 - `userId` (path, required): The unique identifier of a user
 
 Responses: `200` Invite status code, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
+
+## `GET /api/users/{userId}/mfa-enforcement`
+
+Check whether MFA is enforced on a user
+
+Parameters:
+- `userId` (path, required)
+
+Responses: `200` Whether MFA is enforced on the user, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `500` Internal Server Error
+
+## `PUT /api/users/{userId}/mfa-enforcement`
+
+Enforce MFA on a user, or stop enforcing it
+
+Parameters:
+- `userId` (path, required)
+
+Request body (JSON):
+- `enforced` (boolean, **required**): The user must sign in with a second factor
+
+Responses: `200` The enforcement now in effect, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
 
 ## `PUT /api/users/{userId}/name`
 

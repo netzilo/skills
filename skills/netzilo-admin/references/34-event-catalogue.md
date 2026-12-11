@@ -6,11 +6,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 15615
+chars: 15722
 sections:
 - id: administration
   title: Administration
-  chars: 6731
+  chars: 6838
 - id: access-control
   title: Access Control
   chars: 2872
@@ -32,8 +32,8 @@ sections:
 ---
 # Event catalogue — what each activity is called
 
-Generated from Netzilo Server's activity table on 2026-12-09 by
-`scripts/gen-event-codes.py`. 184 activities.
+Generated from Netzilo Server's activity table on 2026-12-11 by
+`scripts/gen-event-codes.py`. 186 activities.
 
 Every event the API returns carries all three columns: `activity` (the display
 name), `activity_code` (the stable identifier) and `activity_category`. **Say the
@@ -166,6 +166,8 @@ rows written before they were retired still show their name.
 | Group removed from user | `user.group.delete` |
 | User invited | `user.invite` |
 | User joined | `user.join` |
+| MFA enforced on user | `user.mfa.enforce` |
+| MFA enforcement removed from user | `user.mfa.unenforce` |
 | Peer added | `user.peer.add` |
 | Peer deleted | `user.peer.delete` (also a device freeing itself (`netzilo logout`/`deregister`, Log out, uninstall): initiator is the device's user) |
 | User logged in peer | `user.peer.login` |
