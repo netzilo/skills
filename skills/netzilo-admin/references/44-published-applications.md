@@ -6,7 +6,7 @@ requires:
 executable_on:
 - netzilo-harness
 - human-operator
-chars: 100778
+chars: 100894
 sections:
 - id: '1'
   title: How it works
@@ -25,7 +25,7 @@ sections:
   - human-operator
 - id: '4'
   title: Publishing an application
-  chars: 23029
+  chars: 23145
   requires:
   - api
   executable_on:
@@ -504,8 +504,9 @@ A published address can lead to a decoy instead of an application:
 1. Publish an application whose **Target** is an IP address the users it admits may not
    reach under the policies. An address, not a peer's name: the name of a peer a user may
    not reach does not resolve in that user's tunnel.
-2. Turn on **Enable Decoy** (`decoy_enabled`) in a policy whose sources include those users'
-   groups (`20-policies-access-control.md` §2).
+2. Choose decoys in the **Decoy** tab (`decoys`) of a policy whose sources include those
+   users' groups (`20-policies-access-control.md` §2, `57-decoys.md`); a web decoy (one with
+   an HTTP service on the application's port) answers the users' browsers.
 
 Opening it records *Decoy accessed* (`peer.access.decoy`) for the user's reverse-proxy peer
 and marks that peer, not the user's devices, as having accessed decoys; a **Decoy Access**

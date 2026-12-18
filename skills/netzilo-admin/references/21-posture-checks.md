@@ -7,11 +7,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 21454
+chars: 21473
 sections:
 - id: '1'
   title: Check types (cards in the Create/Update Posture Check modal)
-  chars: 9870
+  chars: 9889
 - id: '2'
   title: Creating and attaching
   chars: 1179
@@ -120,8 +120,8 @@ device fails, instead of telling the customer the device is misconfigured:
   `meta.netzilo_meta.is_netzilo_gateway`. Put it alone in its check and attach that check to
   network policies only: on a profile's domain settings or a workspace the device's
   client evaluates it and, never being a gateway session, blocks itself.
-- *Decoy Access*: whether the device has accessed decoys, i.e. connected to a decoy of a
-  policy with **Enable Decoy** on (`20-policies-access-control.md` §2). **Block** passes
+- *Decoy Access*: whether the device has accessed decoys, i.e. connected to a port of one of
+  the decoys its policies deploy (`20-policies-access-control.md` §2, `57-decoys.md`). **Block** passes
   devices that have not, **Allow** only devices that have. Evaluated on policies (by the
   server and by the client), profile settings and workspaces; access changes within
   seconds of the decoy connection. A gateway or reverse-proxy session is judged on its own

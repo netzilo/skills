@@ -6,11 +6,11 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 15870
+chars: 15978
 sections:
 - id: administration
   title: Administration
-  chars: 6872
+  chars: 6980
 - id: access-control
   title: Access Control
   chars: 2913
@@ -32,8 +32,8 @@ sections:
 ---
 # Event catalogue — what each activity is called
 
-Generated from Netzilo Server's activity table on 2026-12-15 by
-`scripts/gen-event-codes.py`. 189 activities.
+Generated from Netzilo Server's activity table on 2026-12-18 by
+`scripts/gen-event-codes.py`. 192 activities.
 
 Every event the API returns carries all three columns: `activity` (the display
 name), `activity_code` (the stable identifier) and `activity_category`. **Say the
@@ -76,6 +76,9 @@ rows written before they were retired still show their name.
 | AI provider updated | `ai.provider.update` |
 | AI provider verified | `ai.provider.verify` |
 | Dashboard login | `dashboard.login` |
+| Decoy created | `decoy.created` |
+| Decoy deleted | `decoy.deleted` |
+| Decoy updated | `decoy.updated` |
 | Group added to disabled management DNS setting | `dns.setting.disabled.management.group.add` |
 | Group removed from disabled management DNS setting | `dns.setting.disabled.management.group.delete` |
 | Filter created | `filter.created` |

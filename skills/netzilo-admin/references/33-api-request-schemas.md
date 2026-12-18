@@ -7,7 +7,7 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 125851
+chars: 130853
 sections:
 - id: get-api-accounts
   title: '`GET /api/accounts`'
@@ -114,6 +114,30 @@ sections:
 - id: get-api-auth-tokens-sessionid
   title: '`GET /api/auth/tokens/{sessionId}`'
   chars: 222
+- id: get-api-decoys
+  title: '`GET /api/decoys`'
+  chars: 176
+- id: post-api-decoys
+  title: '`POST /api/decoys`'
+  chars: 820
+- id: get-api-decoys-library
+  title: '`GET /api/decoys/library`'
+  chars: 181
+- id: post-api-decoys-try
+  title: '`POST /api/decoys/try`'
+  chars: 865
+- id: post-api-decoys-validate
+  title: '`POST /api/decoys/validate`'
+  chars: 373
+- id: get-api-decoys-decoyid
+  title: '`GET /api/decoys/{decoyId}`'
+  chars: 281
+- id: put-api-decoys-decoyid
+  title: '`PUT /api/decoys/{decoyId}`'
+  chars: 931
+- id: delete-api-decoys-decoyid
+  title: '`DELETE /api/decoys/{decoyId}`'
+  chars: 327
 - id: get-api-dns-nameservers
   title: '`GET /api/dns/nameservers`'
   chars: 258
@@ -365,13 +389,13 @@ sections:
   chars: 233
 - id: post-api-policies
   title: '`POST /api/policies`'
-  chars: 1494
+  chars: 1907
 - id: get-api-policies-policyid
   title: '`GET /api/policies/{policyId}`'
   chars: 313
 - id: put-api-policies-policyid
   title: '`PUT /api/policies/{policyId}`'
-  chars: 1582
+  chars: 1995
 - id: delete-api-policies-policyid
   title: '`DELETE /api/policies/{policyId}`'
   chars: 317
@@ -506,10 +530,10 @@ sections:
   chars: 233
 - id: get-api-support-sessions
   title: '`GET /api/support/sessions`'
-  chars: 499
+  chars: 539
 - id: post-api-support-sessions
   title: '`POST /api/support/sessions`'
-  chars: 413
+  chars: 482
 - id: get-api-support-sessions-sessionid
   title: '`GET /api/support/sessions/{sessionId}`'
   chars: 509
@@ -518,7 +542,7 @@ sections:
   chars: 282
 - id: post-api-support-sessions-sessionid-messages
   title: '`POST /api/support/sessions/{sessionId}/messages`'
-  chars: 1189
+  chars: 1302
 - id: get-api-templates
   title: '`GET /api/templates`'
   chars: 217
@@ -669,7 +693,7 @@ sections:
 ---
 # API request schemas
 
-Generated from Netzilo Server's OpenAPI description on 2026-12-15 by `scripts/gen-api-schemas.py`.
+Generated from Netzilo Server's OpenAPI description on 2026-12-18 by `scripts/gen-api-schemas.py`.
 
 **Read the schema before any write.** Every `POST`/`PUT`/`PATCH`/`DELETE` below lists the
 required fields; a body missing one is rejected with 422. The live, version-exact copy is
@@ -1208,6 +1232,93 @@ Parameters:
 - `sessionId` (path, required)
 
 Responses: `200` Poll result, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
+
+## `GET /api/decoys`
+
+List all Decoys
+
+Responses: `200` A JSON Array of decoys, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `500` Internal Server Error
+
+## `POST /api/decoys`
+
+Create a Decoy
+
+Request body (JSON):
+- `rule_yaml` (string, **required**): The decoy's YAML. Its first document is the host (logsource product decoy, category host; title, description, and a decoy block with os and services); every later document is a rule (logsource product decoy, category connection, http_request, login or command) with the guardrails' detection, actions and Starlark scripts, and response for an HTTP answer. The decoy's name and description are its title and description. — e.g. `title: Finance portal
+logsource: { product: decoy, category: host }
+decoy:
+  services:
+    - { port: 80, protocol: http, server: nginx }
+`
+
+Responses: `200` A decoy object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `422` Validation failed, `500` Internal Server Error
+
+## `GET /api/decoys/library`
+
+List the Decoy library
+
+Responses: `200` A JSON Array of library entries, `401` Requires authentication, `403` Forbidden, `500` Internal Server Error
+
+## `POST /api/decoys/try`
+
+Try a request on a Decoy
+
+Request body (JSON):
+- `rule_yaml` (string, **required**): The decoy's YAML
+- `method` (string, **required**): HTTP method — e.g. `GET`
+- `path` (string, **required**): Request path, with its query — e.g. `/.well-known/intent?summary=enumerate`
+- `port` (integer, optional): Port of the decoy's HTTP service the request is sent to; 0 is its first — e.g. `80`
+- `followed` (boolean, optional): The request follows a link of the decoy
+- `agent` (boolean, optional): The request comes from a program the device knows as an AI agent
+- `headers` (object, optional): Request headers
+- `body` (string, optional): Request body
+
+Responses: `200` The result, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `429` A try of the account is running; try again when it finishes, `500` Internal Server Error
+
+## `POST /api/decoys/validate`
+
+Validate a Decoy
+
+Request body (JSON):
+- `rule_yaml` (string, **required**): The decoy's YAML
+- `decoy_id` (string, optional): The ID of the decoy the YAML is to replace, if any; its own name is no clash
+
+Responses: `200` The validation result, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `500` Internal Server Error
+
+## `GET /api/decoys/{decoyId}`
+
+Retrieve a Decoy
+
+Parameters:
+- `decoyId` (path, required): The unique identifier of a decoy
+
+Responses: `200` A decoy object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `500` Internal Server Error
+
+## `PUT /api/decoys/{decoyId}`
+
+Update a Decoy
+
+Parameters:
+- `decoyId` (path, required): The unique identifier of a decoy
+
+Request body (JSON):
+- `rule_yaml` (string, **required**): The decoy's YAML. Its first document is the host (logsource product decoy, category host; title, description, and a decoy block with os and services); every later document is a rule (logsource product decoy, category connection, http_request, login or command) with the guardrails' detection, actions and Starlark scripts, and response for an HTTP answer. The decoy's name and description are its title and description. — e.g. `title: Finance portal
+logsource: { product: decoy, category: host }
+decoy:
+  services:
+    - { port: 80, protocol: http, server: nginx }
+`
+
+Responses: `200` A decoy object, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
+
+## `DELETE /api/decoys/{decoyId}`
+
+Delete a Decoy
+
+Parameters:
+- `decoyId` (path, required): The unique identifier of a decoy
+
+Responses: `200` Delete status code, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `412` The decoy is deployed by a policy, `500` Internal Server Error
 
 ## `GET /api/dns/nameservers`
 
@@ -2195,6 +2306,7 @@ Request body (JSON):
 - `any_check_must_pass` (boolean, **required**): Determines posture check evaluation logic. If false (default), all posture checks must pass. If true, at least one posture check set must pass. — e.g. `False`
 - `decoy_enabled` (boolean, optional): Places decoys in front of the devices in the source groups of the policy's rules; their connections to decoys are recorded as decoy events. What the policies allow is unchanged. A request that omits it keeps the policy's value. — e.g. `False`
 - `decoy_greet` (boolean, optional): Lets the decoys speak first where a real server would. The dashboard sends it equal to decoy_enabled. A request that omits it keeps the policy's value. — e.g. `False`
+- `decoys` (array of string, optional): IDs of the decoys the policy deploys, built-in and custom decoys (see Decoys). A request that sends it turns the decoy on when it lists any, and off when it is empty; one that omits it keeps the policy's decoys. A policy with the decoy on and none chosen deploys every built-in decoy, and is returned with their IDs. — e.g. `['builtin-ubuntu-web', 'ch8i4ug6lnn4g9hqv7m0']`
 - `source_posture_checks` (array of string, optional): Posture checks ID's applied to policy source groups
 - `rules` (array of ?, **required**): Policy rule object for policy UI editor
 
@@ -2224,6 +2336,7 @@ Request body (JSON):
 - `any_check_must_pass` (boolean, **required**): Determines posture check evaluation logic. If false (default), all posture checks must pass. If true, at least one posture check set must pass. — e.g. `False`
 - `decoy_enabled` (boolean, optional): Places decoys in front of the devices in the source groups of the policy's rules; their connections to decoys are recorded as decoy events. What the policies allow is unchanged. A request that omits it keeps the policy's value. — e.g. `False`
 - `decoy_greet` (boolean, optional): Lets the decoys speak first where a real server would. The dashboard sends it equal to decoy_enabled. A request that omits it keeps the policy's value. — e.g. `False`
+- `decoys` (array of string, optional): IDs of the decoys the policy deploys, built-in and custom decoys (see Decoys). A request that sends it turns the decoy on when it lists any, and off when it is empty; one that omits it keeps the policy's decoys. A policy with the decoy on and none chosen deploys every built-in decoy, and is returned with their IDs. — e.g. `['builtin-ubuntu-web', 'ch8i4ug6lnn4g9hqv7m0']`
 - `source_posture_checks` (array of string, optional): Posture checks ID's applied to policy source groups
 - `rules` (array of ?, **required**): Policy rule object for policy UI editor
 
@@ -2768,7 +2881,7 @@ List support sessions
 
 Parameters:
 - `limit` (query, optional): Maximum number of sessions; 0 or omitted means no limit
-- `kind` (query, optional): Only the sessions of this kind; guardrail_authoring for the guardrail editor's conversations, empty for ordinary ones. Omitted lists every session
+- `kind` (query, optional): Only the sessions of this kind; guardrail_authoring for the guardrail editor's conversations, decoy_authoring for the decoy editor's, empty for ordinary ones. Omitted lists every session
 
 Responses: `200` A JSON array of sessions, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
 
@@ -2777,7 +2890,7 @@ Responses: `200` A JSON array of sessions, `401` Requires authentication, `403` 
 Create a support session
 
 Request body (JSON):
-- `kind` (string ( | guardrail_authoring), optional): Empty for an ordinary conversation, or guardrail_authoring for one held from the guardrail editor (admins only)
+- `kind` (string ( | guardrail_authoring | decoy_authoring), optional): Empty for an ordinary conversation, guardrail_authoring for one held from the guardrail editor or decoy_authoring for one held from the decoy editor (admins only)
 
 Responses: `200` The created session, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `422` Validation failed, `500` Internal Server Error
 
@@ -2811,10 +2924,11 @@ Parameters:
 Request body (JSON):
 - `text` (string, **required**): Non-blank, at most 32000 characters
 - `model` (string, optional): The "<providerId>:<modelId>" reference chosen in the chat, from GET /api/ai/models?use=assistant. Omit to keep the session's current model, which falls back to the account default. Validated on every turn: a model that is no longer approved is refused.
-- `editor` (object, optional): The guardrail open in the editor, sent with a message to a guardrail authoring session only (422 elsewhere) and never stored in the conversation. The agent writes the rule into the editor; the admin saves it.
+- `editor` (object, optional): The guardrail or decoy open in the editor, sent with a message to a guardrail or decoy authoring session only (422 elsewhere) and never stored in the conversation. The agent writes the YAML into the editor; the admin saves it.
   - `guardrail_id` (string, optional): Empty while the guardrail has not been saved
+  - `decoy_id` (string, optional): Empty while the decoy has not been saved
   - `name` (string, optional)
-  - `yaml` (string, **required**): The rule as the editor holds it; at most 256 KiB
+  - `yaml` (string, optional): The guardrail's or decoy's YAML as the editor holds it; at most 256 KiB
 
 Responses: `200` text/event-stream of agent events, `400` Bad Request, `401` Requires authentication, `403` Forbidden, `404` Resource not found, `409` Conflict, `412` Precondition failed, `422` Validation failed, `500` Internal Server Error
 

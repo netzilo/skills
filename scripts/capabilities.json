@@ -325,5 +325,15 @@
     "requires": [
       "server-shell"
     ]
+  },
+  "57-decoys.md": {
+    "requires": [
+      "api"
+    ]
+  },
+  "58-decoy-authoring.md": {
+    "requires": [
+      "api"
+    ]
   }
 }

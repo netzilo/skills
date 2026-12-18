@@ -7,23 +7,23 @@ executable_on:
 - dashboard-assistant
 - netzilo-harness
 - human-operator
-chars: 12846
+chars: 13238
 sections:
 - id: '1'
   title: Model
   chars: 1627
 - id: '2'
   title: Field reference (Create New / Update Access Control Policy)
-  chars: 4094
+  chars: 4295
 - id: '3'
   title: API
-  chars: 1221
+  chars: 1418
 - id: '4'
   title: Procedures
   chars: 1894
 - id: '5'
   title: Semantics you must get right
-  chars: 1731
+  chars: 1725
 - id: '6'
   title: Diagnosis — "why can't A reach B / why can A reach B?"
   chars: 1892
@@ -96,18 +96,19 @@ labels are the reverse of the arrows shown in the visual editor.
 **Posture Check Evaluation**: "Choose whether all posture checks must pass or if any one
 set can pass" → **All** (default) or **Any**.
 
-**Decoy tab** — one switch, **Enable Decoy** ("Deploy deceptive hosts and services to hide
-the original service among fake hosts."), off by default. On, the devices in the policy's
-source groups meet decoys where their policies give them no access; a decoy never stands in
-for anything a device may reach, so allowed traffic is unchanged. A connection to a decoy is
-recorded as *Decoy accessed* (`peer.access.decoy`, Access Control: the device, the address
-and ports, the protocol, the number of connections) and marks the device as having accessed
-decoys (peer page: *Peer accessed decoys*; `meta.netzilo_meta.decoy_accessed`), which a
-**Decoy Access** posture check acts on (`21-posture-checks.md` §1). Decoys stay in place for
-a device after a posture check removed the policy's access, so its later attempts are still
-recorded. Runs on clients 5.9.812 or later on Windows and macOS, and for gateway and
-reverse-proxy sessions; on other devices and older clients a denied connection is dropped
-as before.
+**Decoy tab** — the decoys the policy deploys (*No decoys deployed* until some are chosen):
+**Browse Decoys** picks built-in and custom decoys (Network → **Decoys**, `57-decoys.md`),
+**New Decoy** writes one; each row's menu views, edits or removes it. With decoys chosen, the
+devices in the policy's source groups answer every connection their policies deny them as one
+of the chosen decoys (by the denied address); a decoy never stands in for anything a device
+may reach, so allowed traffic is unchanged. A connection to a decoy marks the device as having
+accessed decoys (peer page: *Peer accessed decoys*; `meta.netzilo_meta.decoy_accessed`), which
+a **Decoy Access** posture check acts on (`21-posture-checks.md` §1); what the decoy's rules
+fire is recorded as *Decoy accessed* (`peer.access.decoy`, `57-decoys.md` §5). Decoys stay in
+place for a device after a posture check removed the policy's access, so its later attempts
+are still recorded. Runs on clients 5.9.812 or later on Windows and macOS, and for gateway and
+reverse-proxy sessions; on other devices and older clients a denied connection is dropped as
+before. Clients older than custom decoys deploy every built-in decoy whatever is chosen.
 
 **Name & Description tab** — **Name of the Policy** (required; "Set an easily identifiable
 name for your policy."), **Description (optional)**.
@@ -144,12 +145,14 @@ Body:
            "sources":["<group-id>"],"destinations":["<group-id>"],
            "ports":["22","443"],"port_ranges":[{"start":8000,"end":8100}],
            "allowed_routes":["10.20.0.0/16"]}],
- "decoy_enabled":false,"decoy_greet":false}
+ "decoys":["builtin-ubuntu-web","<custom-decoy-id>"]}
 ```
 `PUT` replaces the whole policy: `GET` → modify → `PUT`. Groups are referenced by ID
 (`GET /api/groups`). `protocol` ∈ `all|tcp|udp|icmp`; `action` is always `accept`.
-`decoy_enabled` is the Decoy tab's switch; send `decoy_greet` equal to it, as the dashboard
-does. Both keep their value when a request leaves them out.
+`decoys` are the Decoy tab's decoys, by ID (`GET /api/decoys`): a list with any turns the
+policy's decoys on, an empty list turns them off, and leaving the field out keeps the policy's
+choice. A policy chooses at most 16. A policy read back with its decoys on and none chosen
+(made before decoys could be chosen) lists every built-in one.
 
 ---
 
@@ -212,8 +215,8 @@ Attach a **Date & Time** posture check (`21-posture-checks.md`) to the policy.
 - Free-plan tenants can create policies but not posture checks.
 - **Decoys** (Decoy tab) change nothing that is allowed. To cut a device off once it touches
   a decoy, put a **Decoy Access** check set to Block on the policies it should lose
-  (`21-posture-checks.md` §1); keep **Enable Decoy** on in a policy that still names the
-  device as a source, so its later attempts are recorded.
+  (`21-posture-checks.md` §1); keep decoys chosen in a policy that still names the device as
+  a source, so its later attempts are recorded.
 - **A policy for browser users only** (clientless access): give it a posture check whose
   only item is **Netzilo Gateway** (Advanced Endpoint Settings). Gateway sessions pass it;
   every device with the client fails it. Keep endpoint items out of that check and leave OS

@@ -7,6 +7,18 @@ corrections, clarifications, and command fixes.
 An agent reading this to decide whether an update matters: scan the entries newer than
 your installed version and look for the area you are working in.
 
+## 4.38.0 — 2026-12-18
+
+Decoys an account writes itself. New `57-decoys.md`: built-in and custom decoys, the library,
+the decoy window (YAML, **Try a request**, the AI Assistant), deploying decoys with a policy,
+*Decoy accessed* events with the rule that fired and who connected (`program`, `agent`,
+`agent_program`), limits and troubleshooting. New `58-decoy-authoring.md`: the decoy YAML for
+any agent writing one (the host and its services, rules by category and their fields, actions,
+`response` and links, scripts), validating and trying it before saving, with examples that
+validate. `20-policies-access-control.md`: the **Decoy** tab chooses decoys (`decoys`), in place
+of the **Enable Decoy** switch; `21`, `44` follow. `33` and `34`: the decoy endpoints and
+events.
+
 ## 4.37.0 — 2026-12-16
 
 OpenShift resources, quotas and capacity: what each component requests, how to read and

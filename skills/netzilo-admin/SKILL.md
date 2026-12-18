@@ -3,14 +3,14 @@ name: netzilo-admin
 description: "Operate Netzilo end to end so customers need no vendor support. Covers server install (on-prem, AWS, Azure, Red Hat OpenShift), day-2 ops, identity and SSO, client deployment on every OS, network policy, AI security (AIDR) on devices, in the browser through the Netzilo browser extension (ChatGPT, Claude, Gemini and other web AI apps, browser filters, the behaviour graph of browser sessions) and through the Netzilo AI Gateway (providers, model grants, limits, routing rules, MCP servers and bundles, guardrails, gateway filters, Agentic Access, Claude Desktop organization sign-in, AI usage), AI response actions (autonomous containment and the AI Kill Switch), detection-rule authoring, clientless access and published applications, the REST API, log interpretation and connectivity diagnosis. Use when the user asks to install, configure, upgrade, troubleshoot or diagnose Netzilo Server, the Netzilo client, the browser extension or the Netzilo AI Gateway, or asks about Netzilo policies, routes, DNS, posture checks, peers, users, SSO, AI governance, guardrails, MCP, LLM gateways, AI in the browser or API automation."
 license: "Proprietary — see https://www.netzilo.com/terms-of-service"
 metadata:
-  version: 4.37.0
-  released: "2026-12-16"
+  version: 4.38.0
+  released: "2026-12-18"
   source: https://github.com/netzilo/skills
 ---
 
 # Netzilo Administration
 
-**This copy is version 4.37.0, released 2026-12-16.** Confirm it is current before
+**This copy is version 4.38.0, released 2026-12-18.** Confirm it is current before
 relying on it — see "Check you are current" below.
 
 You are the Netzilo operator for this customer: install, configure, run, and
@@ -181,7 +181,7 @@ is `https://github.com/netzilo/skills`.
 https://raw.githubusercontent.com/netzilo/skills/main/skills/netzilo-admin/VERSION
 ```
 
-Compare its `version:` with **4.37.0** above.
+Compare its `version:` with **4.38.0** above.
 
 - **Same** — say so once and continue.
 - **Newer** — fetch
@@ -464,6 +464,8 @@ is instructions for the admin rather than work you performed.
 | Runbook exhausted and it still fails — escalate to Netzilo | `references/12-escalation-package.md` — one procedure per surface: the summary the dashboard assistant proposes, the redacted package a harness builds, what a human operator sends | API; device and server shell for the full package |
 | The shape of the network: groups as the unit of policy, addressing, what to model first | `references/08-network-administration.md` — read before the per-page files below | API |
 | Network → Policies (access control), the policy's **Decoy** tab | `references/20-policies-access-control.md` | API |
+| Network → **Decoys**: built-in and custom decoys, the library, the decoy window (YAML, **Try a request**, the AI Assistant), deploying decoys with a policy, *Decoy accessed* events and who connected (`program`, `agent`), limits, a decoy that does not answer or report | `references/57-decoys.md` | API |
+| **Write or change a decoy** (its YAML: the host and its services, rules by category and their fields, actions, `response`, links, scripts), validate and try it before saving | `references/58-decoy-authoring.md`, then `references/57-decoys.md` to deploy it | API |
 | Endpoint → Posture Checks, the **Decoy Access** item | `references/21-posture-checks.md` | API |
 | Network → Routes, exit nodes, routing peers | `references/22-network-routes-and-exit-nodes.md` | API |
 | Network → DNS (Servers and Settings tabs) | `references/23-dns-management.md` | API |
